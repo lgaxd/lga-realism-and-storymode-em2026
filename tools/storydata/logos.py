@@ -21,7 +21,8 @@ A career keeps the teams of the pack build it began from. A team a rebuilt pack 
 Run:  .venv/Scripts/python logos.py index                   (scan cached pages; quick, offline)
       .venv/Scripts/python logos.py fetch out/2016-01-01    (logos for a start pack's teams)
       .venv/Scripts/python logos.py install out/2016-01-01  (put them in the game's start pack)
-      .venv/Scripts/python logos.py photos out/2016-01-01   (player photos: fetch and put in the pack)
+      .venv/Scripts/python logos.py photos out/2016-01-01   (player photos: fetch and put in the pack;
+                                                           --quick: no slow lookups; --offline: after hltv_photos.py)
       .venv/Scripts/python logos.py sharpen out/2016-01-01  (redo stand-ins and small icons, then install)
       .venv/Scripts/python logos.py wikifiles [3/8]         (list the wiki's logo files the Archive has: lets
                                                            fetch find large copies of small icons; ~8 hours, resumes)
@@ -576,8 +577,13 @@ def portrait(data: bytes) -> Image.Image:
 
 
 def bodyshot_frame(img: Image.Image) -> Image.Image:
-    """An HLTV cut-out portrait in the game's portrait frame: whole, centred, standing on the bottom edge."""
+    """An HLTV cut-out portrait in the game's portrait frame: whole, centred, standing on the bottom
+    edge. HLTV's square profile photo (no cut-out: opaque) is cover-cropped with soft edges instead."""
     img = img.convert("RGBA")
+    if img.getchannel("A").getextrema()[0] == 255:
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+        return faded(portrait(buf.getvalue()))
     bbox = img.getchannel("A").getbbox()
     if bbox:
         img = img.crop(bbox)
@@ -698,6 +704,9 @@ if __name__ == "__main__":
     if len(sys.argv) >= 2 and sys.argv[1] == "index":
         build_index()
     elif len(sys.argv) >= 3 and sys.argv[1] == "photos":
+        if "--offline" in sys.argv:  # HLTV profiles from the cache only (after hltv_photos.py)
+            import hltv
+            hltv.OFFLINE = True
         photos(Path(sys.argv[2]), quick_only="--quick" in sys.argv)
     elif len(sys.argv) >= 2 and sys.argv[1] == "events":
         events()

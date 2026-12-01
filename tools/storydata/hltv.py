@@ -22,6 +22,7 @@ from PIL import Image
 import archive
 
 DIR = archive.CACHE / "hltv"
+OFFLINE = False  # profiles from the cache only (hltv_photos.py has read them)
 INDEX = DIR / "index.json"
 PAGE = re.compile(r"hltv\.org(?::80)?/player/(\d+)[/-]([^/?&#'\"]+)", re.I)
 # The page's own portrait: HLTV pages also show other players' bodyshots (player of the week,
@@ -95,9 +96,11 @@ def same_person(a: str, b: str) -> bool:
 def _profile(pid: int) -> dict:
     """The real name and the bodyshot URLs (oldest first) of one HLTV player, from the earliest
     captures of his page that carry a bodyshot (HLTV added them in 2018). Cached."""
-    path = DIR / "profiles" / f"{pid}.json"
+    path = profile_path(pid)
     if path.exists():
         return json.loads(path.read_text(encoding="utf-8"))
+    if OFFLINE:
+        return {"real": None, "shots": []}  # not read yet: hltv_photos.py reads it, not an index query
     rows = archive.cdx({"url": f"hltv.org/player/{pid}/", "matchType": "prefix", "filter": "statuscode:200",
                         "fl": "timestamp,original", "from": "2018", "collapse": "timestamp:6"})
     found = {"real": None, "shots": []}
@@ -127,8 +130,17 @@ def _profile(pid: int) -> dict:
     return found
 
 
+def shot_path(url: str) -> Path:
+    """Where an archived portrait's bytes are cached (empty file: the Archive has none)."""
+    return DIR / "shots" / (re.sub(r"[^\w.-]", "_", url.split("//", 1)[1])[:150] + ".bin")
+
+
+def profile_path(pid: int) -> Path:
+    return DIR / "profiles" / f"{pid}.json"
+
+
 def _image(url: str, stamp: str) -> Image.Image | None:
-    path = DIR / "shots" / (re.sub(r"[^\w.-]", "_", url.split("//", 1)[1])[:150] + ".bin")
+    path = shot_path(url)
     if path.exists():
         data = path.read_bytes()
     else:
