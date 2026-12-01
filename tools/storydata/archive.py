@@ -78,7 +78,10 @@ def get(url: str, *, params: dict | None = None, retries: int = 5) -> requests.R
             if r.status_code == 200:
                 _faster()
                 return r
-            if r.status_code in (403, 404):
+            # A 429 with the original server's headers is the site's answer the crawler saved (the
+            # Archive replays it), not the Archive throttling us: as permanent as a 404.
+            archived = any(h.lower().startswith("x-archive-orig-") for h in r.headers)
+            if r.status_code in (403, 404) or (r.status_code == 429 and archived):
                 r.raise_for_status()  # permanent for this URL: no point retrying
             last = f"HTTP {r.status_code}"
             _slower()
@@ -160,7 +163,7 @@ def binary(original_url: str) -> bytes | None:
     try:
         data = get(f"https://web.archive.org/web/2026id_/{original_url}").content
     except requests.HTTPError as e:
-        if e.response is not None and e.response.status_code == 403:
+        if e.response is not None and e.response.status_code in (403, 429):  # an archived error: an older capture may be fine
             rows = cdx({"url": original_url, "filter": "statuscode:200", "fl": "timestamp", "limit": "-1"})
             stamps = [row[0] for row in rows[1:] if row] if rows else []
             if stamps:
