@@ -6,3 +6,4 @@ Story Mode offers a curated set of Start Dates (January 1 of each year plus key 
 
 - Maps the game has no 3D assets for are simulated and shown as text/2D only; you cannot watch them in 3D.
 - Adding a Start Date means adding a data snapshot, with no code changes.
+- When the archive knows almost no line-ups before a Start Date (January 2000: the first big events were in December), the world is the scene as first seen in the year after it.

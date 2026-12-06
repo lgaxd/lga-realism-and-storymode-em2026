@@ -100,6 +100,14 @@ public static class MapFamiliarity
 
     public static float Get(DataPlayer p, MapType map) => Of(p)[Idx(map)];
 
+    /// A map was remade (Story Mode history): everyone known keeps only part of what he knew of it.
+    public static void Rework(MapType map, float keep)
+    {
+        var i = Idx(map);
+        foreach (var f in _fam.Values) f[i] *= keep;
+        Plugin.Log.LogInfo($"[MapFamiliarity] {map} reworked: {_fam.Count} players keep {keep:P0} of their familiarity");
+    }
+
     static void Grow(DataPlayer p, MapType map, float amount)
     {
         var f = Of(p);

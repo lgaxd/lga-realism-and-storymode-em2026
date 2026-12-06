@@ -126,6 +126,22 @@ _Avoid_: scripted event, timeline event
 A real change to the game itself on a real date, ranging from a weapon nerf to a move to a new game version (1.6 → CS:GO → CS2). It changes how much each Role and weapon matters and briefly disrupts player form.
 _Avoid_: patch, balance change, version (unqualified)
 
+**Debut**:
+A real player entering a Story Mode career that began before his career did. He appears as a free agent a year before his real first match, with his real name, birth date and roles, the level he had then, and the best level he ever reached as potential. Where he goes and what he becomes is up to the career.
+_Avoid_: regen, newgen, spawn, real youth
+
+**Invented Clan**:
+A team made up to fill the thin scene of the 2000 and 2001 worlds, with the game's own players. Unlike real teams, which never break up in a career, each breaks up on its own day of 2002; its players stay on as free agents.
+_Avoid_: fake team, placeholder team
+
+**After History**:
+The years after the last year Story Mode has data for (2026). The game's own calendar and invented players carry on, and Invented Events take the place of Historical Events, so a career can go on forever.
+_Avoid_: endgame, post-game, free play
+
+**Invented Event**:
+A Historical Event made up for a year After History, of the same kinds as the real ones: a balance patch, a map rework, a boom or crisis in prize money, a new version of the game every 10 to 15 years. A career always gets the same ones for the same year.
+_Avoid_: random event, fake event, procedural event
+
 **Main Circuit**:
 The line of competitive CS that Story Mode follows: CS 1.x/1.6, then CS:GO, then CS2. The parallel CS:Source scene is not part of it.
 _Avoid_: scene, competitive history
@@ -145,3 +161,23 @@ _Avoid_: age, period, epoch, version (a Game Update is a version change; an Era 
 **Org Upgrade**:
 Something an organization can adopt once history makes it possible, such as an analyst, a gaming house or a media team, and must pay for. It changes what the organization can do or how well it does it.
 _Avoid_: unlock, research, perk, tech
+
+**Watched Match**:
+An official match of the player's own club played in the match scene from the first round to the last, without leaving it half way. Scrims and simulated matches are not Watched Matches. Each one gives Team Bond, Coach Reading and a Video Review.
+_Avoid_: viewed match, live match
+
+**Team Bond**:
+How much the players of a club have been through together under the player's eye: it grows with every Watched Match they play (more for a win, a clutch won, a comeback), fades a little each day, and starts again from zero for a player who changes clubs. The lineup's average makes the team up to 3% stronger.
+_Avoid_: chemistry, cohesion (the game's language cohesion is another thing), morale
+
+**Coach Reading**:
+The head coach's experience of watching his own team play. It rises a level after a number of Watched Matches; each level makes the club's simulated matches a little stronger and improves one of his coaching attributes.
+_Avoid_: coach XP, coach level
+
+**Video Review**:
+What the coach takes from a Watched Match: up to two players' recurring mistakes (clutches lost, opening deaths, pistol rounds lost), each giving that player a week of faster training in the matching attribute.
+_Avoid_: VOD, replay analysis
+
+**LAN Crowd**:
+The live crowd heard while watching a LAN match: an arena ambience that swells with the match, and reactions to kills, planted bombs, clutches and round wins, louder for the home team and at bigger events.
+_Avoid_: crowd noise, audience sound

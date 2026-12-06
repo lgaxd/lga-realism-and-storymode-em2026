@@ -8,6 +8,7 @@ A Story Mode career plays history's tournaments (ADR 0002). The game itself keep
 - **Real prize money**: each event pays its real prize pool; when the archive has none, the game prices it by tier as usual.
 - Left out: qualifiers, weeklies and monthlies, showmatches, national-team and female-only events (the game cannot restrict entry), CS:Source, and events that were cancelled.
 - History before the Start Date is not replayed: the first year only gets the events from that date on. Years after the data, and normal careers, keep the game's calendar.
+- **Invented LANs in the early years**: the archive knows only the big events of the first years (2000 had none before September), and a career would sit idle for months. Before 2012, any gap of more than three weeks between events gets small LAN parties and cyber-cafe cups (C and some B-Tier), about one a fortnight, in the cities the scene played in, with made-up names and small prizes of the time. From 2012 on, nothing is invented.
 - The calendar is one file for all packs (story/calendar.json), built by tools/storydata/tour_calendar.py.
 
 ## Considered Options

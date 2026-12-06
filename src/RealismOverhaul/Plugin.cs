@@ -61,6 +61,16 @@ public class Plugin : BasePlugin
         if (Flags.CtPositionsUi.Value)
             Features.CtPositionsUi.Apply(harmony);
 
+        if (Flags.QuickScrim.Value)
+            Features.QuickScrim.Apply(harmony);
+        if (Flags.IglPlaybook.Value)
+            Features.IglPlaybook.Apply(harmony);
+        Features.SmallPoolVeto.Apply(harmony); // a fix, not an option: without it a small pool's veto never ends
+        if (Flags.WatchRewards.Value)
+            Features.WatchRewards.Apply(harmony);
+        if (Flags.LanCrowd.Value)
+            Features.LanCrowd.Apply(harmony);
+
         if (Flags.ExportDefaultDatabase.Value)
             Infrastructure.EmdbExport.Run();
 

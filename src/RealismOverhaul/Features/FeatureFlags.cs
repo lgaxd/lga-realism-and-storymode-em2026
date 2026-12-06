@@ -91,6 +91,21 @@ public class FeatureFlags(ConfigFile config)
     public ConfigEntry<bool> CtPositionsUi { get; } = config.Bind("Features", "CtPositionsUi", true,
         "Map training screen: set your Main Roster's CT Positions per map.");
 
+    public ConfigEntry<bool> QuickScrim { get; } = config.Bind("Features", "QuickScrim", true,
+        "Scrim invites get a Simulate button: the scrim is resolved without the 3D match, with the same map training.");
+
+    public ConfigEntry<bool> IglPlaybook { get; } = config.Bind("Features", "IglPlaybook", true,
+        "The IGL fills the empty slots of every strategy and builds a playbook per map in his style; simulated matches play it.");
+
+    public ConfigEntry<bool> WatchRewards { get; } = config.Bind("Features", "WatchRewards", true,
+        "Watching your own official match to the end gives Team Bond, Coach Reading experience and a Video Review (faster training for a week).");
+
+    public ConfigEntry<bool> LanCrowd { get; } = config.Bind("Features", "LanCrowd", true,
+        "A live crowd while watching LAN matches (CC0 sounds from tools/crowd/fetch_crowd.py in plugins/RealismOverhaul/crowd).");
+
+    public ConfigEntry<float> CrowdVolume { get; } = config.Bind("Tuning", "CrowdVolume", 0.8f,
+        new ConfigDescription("Volume of the LAN crowd (on top of the game's effects volume).", new AcceptableValueRange<float>(0f, 1.5f)));
+
     public ConfigEntry<bool> BackgroundThrottle { get; } = config.Bind("Performance", "BackgroundThrottle", true,
         "Lower the frame rate while the game is unfocused or minimized, to cut CPU/GPU load and heat.");
 

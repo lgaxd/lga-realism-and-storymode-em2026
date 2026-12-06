@@ -80,7 +80,10 @@ public static class Regions
 
     static readonly (string Keyword, Subregion Sub)[] NameKeywords =
     {
-        ("South America", Subregion.SouthAmerica), ("Brazil", Subregion.SouthAmerica), ("Brasil", Subregion.SouthAmerica),
+        ("South America", Subregion.SouthAmerica), ("South American", Subregion.SouthAmerica), ("Brazil", Subregion.SouthAmerica),
+        ("Brazilian", Subregion.SouthAmerica), ("Brasil", Subregion.SouthAmerica), ("Brasileiro", Subregion.SouthAmerica),
+        ("North American", Subregion.NorthAmerica), ("Australian", Subregion.Oceania), ("Asian", Subregion.Asia),
+        ("Chinese", Subregion.Asia), ("European", Subregion.Europe),
         ("LATAM", Subregion.SouthAmerica), ("North America", Subregion.NorthAmerica), ("NA", Subregion.NorthAmerica),
         ("Oceania", Subregion.Oceania), ("Australia", Subregion.Oceania), ("MENA", Subregion.MENA),
         ("Middle East", Subregion.MENA), ("CIS", Subregion.CIS), ("Asia", Subregion.Asia), ("China", Subregion.Asia),
@@ -189,12 +192,15 @@ public static class Regions
         {
             var inSub = new List<DataTeam>();
             var inRegion = new List<DataTeam>();
+            var elsewhere = new List<DataTeam>();
             for (var i = 0; i < __result.Count; i++)
             {
                 var team = __result[i];
-                var ts = team == null ? null : SubregionOf(team);
-                if (ts == sub) inSub.Add(team!);
-                else if (ts != null && RegionOf(ts.Value) == RegionOf(sub.Value)) inRegion.Add(team!);
+                if (team == null) continue;
+                var ts = SubregionOf(team);
+                if (ts == sub) inSub.Add(team);
+                else if (ts != null && RegionOf(ts.Value) == RegionOf(sub.Value)) inRegion.Add(team);
+                else elsewhere.Add(team);
             }
             var target = t.ParticipantCountTarget;
             var filtered = new Il2CppSystem.Collections.Generic.List<DataTeam>();
@@ -206,9 +212,19 @@ public static class Regions
                 filtered.Add(team);
                 borrowed++;
             }
+            // A scene too small to fill the field (Asia in 2012): an event short of teams is never
+            // played, and the teams registered for it stay tied to it. Complete it from anywhere.
+            var outsiders = 0;
+            foreach (var team in elsewhere)
+            {
+                if (filtered.Count >= target) break;
+                filtered.Add(team);
+                outsiders++;
+            }
             _originalAvailable = __result.Count;
             Plugin.Log.LogInfo($"[Regions] filling '{t.Name}' ({sub}): {inSub.Count} {sub} teams" +
                                (borrowed > 0 ? $" + {borrowed} from the {RegionOf(sub.Value)} region" : "") +
+                               (outsiders > 0 ? $" + {outsiders} from other regions" : "") +
                                $" of {__result.Count} available (target {target})");
             __result = filtered;
         }
@@ -286,6 +302,18 @@ public static class Regions
     static void IsTeamInviteEligiblePostfix(DataTournament tournament, DataTeam team, ref bool __result)
     {
         if (__result && !Allowed(tournament, team)) __result = false;
+    }
+
+    /// The invite email itself: CheckEvents sends some invites without asking IsTeamInviteEligible,
+    /// and a team outside the Subregion that accepted one was left in an event it could not play.
+    [HarmonyPatch(typeof(TournamentEngine), nameof(TournamentEngine.SendInviteEmail),
+        new[] { typeof(DataTournament), typeof(DataTeam), typeof(bool) })]
+    [HarmonyPrefix]
+    static bool SendInviteEmailPrefix(DataTournament tournament, DataTeam addressedTeam)
+    {
+        if (Allowed(tournament, addressedTeam)) return true;
+        Plugin.Log.LogInfo($"[Regions] no invite to {addressedTeam?.Name} for '{tournament?.Name}': Regional Tournament for {RestrictionOf(tournament!)}");
+        return false;
     }
 
     [HarmonyPatch(typeof(TournamentEngine), nameof(TournamentEngine.CanParticipateInTournament))]

@@ -34,6 +34,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import archive
+from hltv import same_person as _same_person
 
 PARSED = archive.CACHE / "parsed"
 GAME = Path(r"C:\Program Files (x86)\Steam\steamapps\common\Esports Manager 2026\BepInEx")
@@ -94,11 +95,17 @@ def tier_weight(tier: str | None) -> float:
     return TIER_WEIGHT.get(t, 0.05)
 
 
+# How far after D results and line-ups still tell about the world at D (days). A world the archive
+# knows almost nothing about before D (2000: the first big events were in December) looks further.
+AHEAD = 180
+THIN_WORLD = 16  # teams
+
+
 def fade(when: int, at: int) -> float:
     """Weight of a result dated `when` for the world at `at` (the last 18 months count)."""
     if when <= at:
         return max(0.0, 1 - (at - when) / 540)
-    return max(0.0, 0.5 * (1 - (when - at) / 180))
+    return max(0.0, 0.5 * (1 - (when - at) / (AHEAD + 30)))
 
 
 def stable(*parts: str) -> int:
@@ -216,6 +223,151 @@ class Archive:
         self.staff: dict[str, list] = defaultdict(list)         # team -> staff spells
         self.names: dict[str, list] = defaultdict(list)         # team -> (day, name used then)
         self._index()
+        self._merge_hltv()
+
+    def _merge_hltv(self) -> None:
+        """HLTV's players (hltv_players.py, hltv_matches.py): Liquipedia's archive knows a fifth of them.
+
+        An HLTV player is the same person as a Liquipedia one with his nick (ignoring case and
+        punctuation) when they share a birth date, a real name, or a team at the same time; or,
+        for one whose HLTV page gives no team, when the nick is the only one of his country there.
+          * a Liquipedia page gains what HLTV adds (team history if it has none, name, birth);
+          * a player Liquipedia only saw on rosters ("id:<nick>", no page, so never a debut)
+            becomes a real player, "hltv:<id>", keeping all of Liquipedia's evidence;
+          * any other HLTV player with a team history becomes a real player "hltv:<id>".
+        HLTV's team names are matched to Liquipedia's ignoring case, punctuation and a leading
+        "Team" (loosely, also "Gaming", "eSports"... for "same team"). The nick and country alone
+        match when only one Liquipedia player has both and his years are within two of HLTV's.
+        What was matched and how goes to out/hltv_merge.tsv, with the near misses."""
+        folder = archive.CACHE / "hltv" / "players"
+        if not folder.exists():
+            return
+        def key(name: str) -> str:
+            name = re.sub(r"\s*\(.*?\)", "", name.lower())
+            return re.sub(r"[^a-z0-9]", "", re.sub(r"^team\s+", "", name))
+        def nkey(nick: str) -> str:
+            return re.sub(r"[^a-z0-9]", "", nick.lower()) or nick.lower()
+        team_of = {}
+        for t in list(self.teams) + list(self.results):
+            team_of.setdefault(key(display(t)), t)
+        by_nick: dict[str, list[str]] = defaultdict(list)  # Liquipedia: pages and roster-only players
+        for page, rec in self.players.items():
+            by_nick[nkey(rec.get("id") or page)].append(page)
+        for k in set(self.evidence) | set(self.spells):
+            if k.startswith("id:"):
+                by_nick[nkey(self.info.get(k, {}).get("nick") or k[3:])].append(k)
+
+        def country(k: str) -> str | None:
+            return self.info.get(k, {}).get("country") or self.players.get(k, {}).get("nationality")
+
+        tkeys: dict[str, str] = {}
+        def tkey(name: str) -> str:
+            """A team name compared loosely: "Fractals (filipino team)" = "FRactals", "Wild Gaming" = "Wild"."""
+            if name not in tkeys:
+                n = re.sub(r"\s*\(.*?\)", "", name.lower())
+                n = re.sub(r"\b(team|gaming|e-?sports?|clan|club|gg|multigaming|female)\b", " ", n)
+                tkeys[name] = re.sub(r"[^a-z0-9]", "", n) or key(name)
+            return tkeys[name]
+
+        def years(k: str) -> set[int]:
+            ys = {dt.date.fromordinal(d).year for d, _ in self.evidence.get(k, []) if d}
+            ys |= {dt.date.fromordinal(j).year for _, j, _, _ in self.spells.get(k, []) if j}
+            return ys
+
+        def same_time(k: str, spells: list[dict]) -> bool:
+            """A team both sources put him on, at the same time (give or take a season)."""
+            for s in spells:
+                t, lo = tkey(s["team"]), day(s["join"])
+                if not t or lo is None:
+                    continue
+                hi = (day(s["leave"]) if s.get("leave") else lo + 3 * 365) + 120
+                lo -= 120
+                if any(lo <= d <= hi and tkey(display(tt)) == t for d, tt in self.evidence.get(k, [])):
+                    return True
+                if any((j or lo) <= hi and (l or hi) >= lo and tkey(display(tt)) == t for tt, j, _, l in self.spells.get(k, [])):
+                    return True
+            return False
+
+        def promote(old: str, new: str) -> None:
+            """A roster-only player becomes a real one: every trace of him moves to his new key."""
+            for store in (self.evidence, self.spells, self.played, self.info):
+                if old in store:
+                    store[new] = store.pop(old)
+            for members in self.listed.values():
+                if old in members:
+                    members.discard(old)
+                    members.add(new)
+
+        report, taken = [], set()
+        added = enriched = promoted = 0
+        for path in sorted(folder.glob("*.json")):
+            try:
+                h = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            # HLTV's team history, or the teams of his results on the same page (hltv_matches.py).
+            nick, spells = h.get("nick"), h.get("teams") or h.get("match_teams") or []
+            if not nick:
+                continue
+            born, name, nat = h.get("born"), h.get("name"), h.get("country")
+            match, how = None, None
+            cands = [k for k in by_nick.get(nkey(nick), []) if k not in taken]
+            for k in cands:
+                rec = self.players.get(k, {})
+                known = rec.get("name") or self.info.get(k, {}).get("name")
+                if born and rec.get("born") == born:
+                    match, how = k, "birth date"
+                elif name and known and _same_person(name, known):
+                    match, how = k, "real name"
+                elif spells and same_time(k, spells):
+                    match, how = k, "same team, same time"
+                if match:
+                    break
+            if not match and nat:
+                local = [k for k in cands if country(k) == nat and (self.evidence.get(k) or self.spells.get(k))]
+                if spells and len(local) == 1:
+                    # The only player of that nick and country, active in the same years.
+                    mine = {int(x["join"][:4]) for x in spells if x.get("join")} |                            {int(x["leave"][:4]) for x in spells if x.get("leave")}
+                    if any(abs(y - z) <= 2 for y in mine for z in years(local[0])):
+                        match, how = local[0], "same nick, country and years"
+                elif len(local) == 1:
+                    match, how = local[0], "only one of his country"
+            if not match and not spells:
+                continue  # no team, no era: not placed in history (see hltv_matches.py)
+            player = match
+            if match is None or match.startswith("id:"):
+                player = f"hltv:{h['id']}"
+                self.players[player] = {"page": player, "id": nick, "name": name, "nationality": nat,
+                                        "born": born or (f"{h['born_year']}-07-01" if h.get("born_year") else None),
+                                        "source": "hltv", "results": [], "history": []}
+                if match:
+                    promote(match, player)
+                    promoted += 1
+                else:
+                    added += 1
+                self.info[player].update({k: v for k, v in (("nick", nick), ("country", nat), ("name", clean_name(name))) if v})
+            else:
+                rec = self.players[match]
+                if not rec.get("born") and born:
+                    rec["born"] = born
+                if not rec.get("name") and name:
+                    rec["name"] = name
+                enriched += 1
+            taken.add(match or player)
+            if not self.spells.get(player):  # Liquipedia's own history stays when it has one
+                for s in spells:
+                    team = team_of.get(key(s["team"]), s["team"])
+                    self.spells[player].append((team, day(s["join"]), None, day(s["leave"]) if s.get("leave") else None))
+            near = "" if match else ",".join(k for k in by_nick.get(nkey(nick), []) if country(k) == nat)
+            report.append((h["id"], nick, nat or "", how or ("new, same nick and country" if near else "new"), match or "", near))
+        out = Path(__file__).parent / "out"
+        out.mkdir(exist_ok=True)
+        with open(out / "hltv_merge.tsv", "w", encoding="utf-8") as fh:
+            fh.write("hltv_id\tnick\tcountry\thow\tliquipedia\tsame nick and country\n")
+            for row in report:
+                fh.write("\t".join(str(c) for c in row) + "\n")
+        print(f"  HLTV: {added} players added, {promoted} roster-only players made real, "
+              f"{enriched} Liquipedia players matched", flush=True)
 
     def _is_team(self, key: str) -> bool:
         """A roster entry that is really a team page (an icon link), not a player."""
@@ -342,7 +494,30 @@ class Archive:
             if best[3] is None and latest and latest[1] != best[0] and latest[0] > best[1]:
                 return self._unless_contradicted(player, latest[1], at)
             return best[0], best[2]
-        return self._unless_contradicted(player, latest[1], at) if latest else None
+        if latest:
+            return self._unless_contradicted(player, latest[1], at)
+        if AHEAD > 180:
+            # A thin world: the first line-up he is known in, within the year after D.
+            ahead = [(d, t) for d, t in self.evidence.get(player, []) if at < d <= at + AHEAD]
+            if ahead:
+                return self.canonical(min(ahead, key=lambda x: (x[0], -len(self.results.get(x[1], {}))))[1]), False
+        return None
+
+    _canon: dict | None = None
+
+    def canonical(self, team: str) -> str:
+        """One key for one team spelled several ways in tournament rosters ("Xd" and "XD",
+        "EYEBALLERS" and "Eyeballers (Counter-Strike team)"): the one with a team page, else most results."""
+        if self._canon is None:
+            groups: dict[str, list[str]] = defaultdict(list)
+            for t in set(self.results) | {t for ev in self.evidence.values() for _, t in ev}:
+                groups[re.sub(r"[^a-z0-9]", "", re.sub(r"\s*\(.*?\)", "", t.lower()))].append(t)
+            self._canon = {}
+            for keys in groups.values():
+                best = max(keys, key=lambda k: (k in self.teams, len(self.results.get(k, {})), k))
+                for k in keys:
+                    self._canon[k] = best
+        return self._canon.get(team, team)
 
     def _unless_contradicted(self, player: str, team: str, at: int) -> tuple[str, bool] | None:
         # The team's own page has the final word on who it had and when.
@@ -436,6 +611,21 @@ class Reference:
 # ---------------------------------------------------------------- building
 
 def build(at_text: str, ref: Reference, arc: Archive) -> dict:
+    """The world at a date; when the archive knows too few teams then, it is the scene as first
+    seen in the year after (AHEAD)."""
+    global AHEAD
+    world = _build(at_text, ref, arc)
+    if len(world["teams"]) >= THIN_WORLD:
+        return world
+    AHEAD = 365
+    try:
+        wider = _build(at_text, ref, arc)
+    finally:
+        AHEAD = 180
+    return wider if len(wider["teams"]) > len(world["teams"]) else world
+
+
+def _build(at_text: str, ref: Reference, arc: Archive) -> dict:
     at = day(at_text)
     at_date = dt.date.fromordinal(at)
 
@@ -452,16 +642,21 @@ def build(at_text: str, ref: Reference, arc: Archive) -> dict:
     # only fill a team whose page gives fewer than five players on that date, and only up to
     # five, most frequent first (a stand-in plays once; a team with no roster on its page would
     # otherwise collect every line-up of its last six months).
+    benchers: dict[str, list] = {}  # seen with the team, left out of its five
     for team, members in roster.items():
         listed = [m for m in members if m[0] in arc.listed.get(team, ())]
         if len(listed) >= 5:
             members[:] = listed
             continue
         def played_for(player: str) -> tuple[int, int]:
+            if AHEAD > 180:  # a thin world: the first line-up after D, its regulars first
+                dates = [d for d, t in arc.evidence.get(player, []) if arc.canonical(t) == team and at < d <= at + AHEAD]
+                return -min(dates, default=at + AHEAD), len(dates)
             dates = [d for d, t in arc.evidence.get(player, []) if t == team and at - 180 <= d <= at]
             return len(dates), max(dates, default=0)
         others = sorted((m for m in members if m not in listed), key=lambda m: played_for(m[0]), reverse=True)
         members[:] = listed + others[:5 - len(listed)]
+        benchers[team] = others[5 - len(listed):]
     # The same player can hide under two keys (a redirect we never fetched: "NBK" / "NBK-"):
     # teammates whose nicks match ignoring case and punctuation are one player.
     def norm(text: str) -> str:
@@ -501,6 +696,32 @@ def build(at_text: str, ref: Reference, arc: Archive) -> dict:
                     keep_first = p1 in arc.players or (p2 not in arc.players and len(arc.spells.get(p1, [])) >= len(arc.spells.get(p2, [])))
                     drop = p2 if keep_first else p1
                     members[:] = [m for m in members if m[0] != drop]
+    # A thin world gathers line-ups from a whole year: the same player can be seen under two
+    # spellings in two teams ("CrashJack" of Spirit of Amiga and of "SoA"). He stays in the team
+    # he was first seen with.
+    if AHEAD > 180:
+        first_seen = {}
+        for team, members in roster.items():
+            for player, _ in members:
+                nick = norm(arc.info.get(player, {}).get("nick") or player.removeprefix("id:"))
+                days = [d for d, t in arc.evidence.get(player, []) if arc.canonical(t) == team and d > at]
+                when = min(days, default=at + AHEAD)
+                key = (when, -arc.team_score(team, at + AHEAD))  # a tie: the team with the results
+                if nick not in first_seen or key < first_seen[nick][0]:
+                    first_seen[nick] = (key, team)
+        def nick_of_player(player: str) -> str:
+            return norm(arc.info.get(player, {}).get("nick") or player.removeprefix("id:"))
+        for team, members in roster.items():
+            members[:] = [m for m in members if first_seen.get(nick_of_player(m[0]), (0, team))[1] == team]
+            # Two spellings of one player in the five: the next one seen with the team plays.
+            have = {nick_of_player(m[0]) for m in members}
+            for m in benchers.get(team, []):
+                if len(members) >= 5:
+                    break
+                n = nick_of_player(m[0])
+                if n not in have and first_seen.get(n, (0, team))[1] == team:
+                    members.append(m)
+                    have.add(n)
     # National teams are not clubs (a player history can still list one).
     countries = {r["Country"] for r in ref.players if r["Country"]} | {"Crotia"}  # sic, on the wiki
     # Nor are staff and VIP line-ups ("Fnatic Staff", "C9 VIPs").
@@ -569,6 +790,7 @@ def build(at_text: str, ref: Reference, arc: Archive) -> dict:
             rows.append(_generated_player(team, i, team_rating[team], ref, nick_of[team], player_nicks, at_date))
         player_rows += rows
         order[nick_of[team]] = [r["Nick"] for r in rows]
+    own_photos = sorted(r["Nick"] for r in player_rows if r.pop("_own_photo", False))
 
     team_rows = []
     for team in sorted(teams, key=lambda t: -team_raw[t]):
@@ -589,7 +811,7 @@ def build(at_text: str, ref: Reference, arc: Archive) -> dict:
 
     staff_rows = _coaches(teams, nick_of, arc, ref, at)
     return {"players": player_rows, "teams": team_rows, "staff": staff_rows, "order": order,
-            "pages": {nick_of[t]: t for t in teams}, "player_pages": player_pages,
+            "pages": {nick_of[t]: t for t in teams}, "player_pages": player_pages, "own_photos": own_photos,
             "raw": player_raw, "skill": skill, "team_raw": team_raw, "team_of": players}
 
 
@@ -635,6 +857,9 @@ def _player_row(player: str, team: str, skill: int, ref: Reference, arc: Archive
                 "Role1": roles[0] if roles else row.get("Role1", "Rifler"),
                 "Role2": roles[1] if len(roles) > 1 else "", "Role3": roles[2] if len(roles) > 2 else "",
                 "CreatedBy": "StoryMode", "CreatedAt": ""})
+    # The game's own player of this nick is this very person: a photo the player keeps under the
+    # nick shows him (not a namesake of another decade, like draken of 2005 and of today).
+    row["_own_photo"] = bool(known) and (known.get("Nick") or "").lower() == nick.lower()
     return row
 
 
@@ -696,6 +921,146 @@ def _generated_player(team: str, i: int, rating: int, ref: Reference, team_nick:
     return row
 
 
+# Invented clans (ADR 0002): the archive knows about twenty teams in 2000 and 2001, too few for a
+# year of events. These worlds are completed with made-up local clans, weaker than every real
+# team, whose players are the game's own default players that come with a picture (the game finds
+# it by their nick: cache/builtin_faces.json, listed from the game's resources). Their names,
+# nationality and picture are the game's; age and level are made to fit the time.
+INVENTED_CLANS_UNTIL = 2001
+# Enough teams for every lower-tier event to fill (between the 2002 and 2004 real worlds' sizes).
+# The clans then leave one by one as the real scene grows (clan_departures).
+CLAN_TARGET = 100
+CLAN_NAMES = ["Frag Unit", "Dark Legion", "Northern Wolves", "Headshot Heroes", "Cyber Knights", "Team Overdrive",
+              "LAN Rats", "Pixel Assassins", "Silent Strike", "Iron Clan", "Night Raiders", "Black Ravens",
+              "Lost Bullets", "Rocket Squad", "Phantom Five", "Red Vipers", "Frozen Fury", "Steel Hawks",
+              "Clan Chaos", "Rapid Response", "Blue Thunder", "Dead Silence", "Shadow Ops", "Grim Reapers Club",
+              "Last Stand", "Neon Ninjas", "Ice Breakers", "Urban Legends", "Fragmasters", "Sudden Impact",
+              "Wild Cards", "Alpha Strike", "Total Chaos", "Midnight Express", "Team Bunker", "Crimson Tide",
+              "Ghost Recon Clan", "Stormbringers", "The Outlaws", "Lucky Shots", "Death Squad", "Royal Flush",
+              "Cold Steel", "Dust Devils", "Mad Hatters", "Short Fuse", "Twin Peaks", "Silver Bullets",
+              "Bad Company", "Killer Bees", "Lone Wolves", "Rusty Nails", "Thunderstruck", "Pure Skill",
+              "Hidden Agenda", "Full Metal", "Dark Horse", "Night Shift", "Blood Brothers", "Wolfpack",
+              "Backstabbers", "No Mercy", "Point Blank", "Insane Clan", "Hellfire", "Clan Vortex",
+              "Fast Hands", "Bullet Proof", "The Usual Suspects", "Clan Fusion", "Zero Gravity", "Overkill",
+              "Red Alert", "Final Fantasy Clan", "Dirty Dozen", "Iron Fist", "Cyber Pirates", "Clan Revolt",
+              "Black Sheep", "Deadly Force", "The Clan", "Night Owls", "Ruthless", "Tactical Nukes",
+              "Spray and Pray", "Camping Kings", "Clan Rampage", "Frag Factory", "Clan Sinister",
+              "Mean Machine", "Kill Zone", "Shell Shock"]
+CLAN_COUNTRIES = {2000: ["Sweden", "Germany", "Denmark", "Finland", "Norway", "France", "Netherlands",
+                         "United Kingdom", "United States", "Canada", "Brazil", "Poland", "Belgium",
+                         "Spain", "Australia"],
+                  2001: ["Sweden", "Germany", "Denmark", "Finland", "Norway", "France", "Netherlands",
+                         "United Kingdom", "United States", "Canada", "Brazil", "Poland", "Belgium",
+                         "Spain", "Australia"]}
+
+
+def invented_clans(world: dict, at_text: str, ref: Reference, arc: Archive) -> None:
+    at_date = dt.date.fromisoformat(at_text)
+    missing = CLAN_TARGET - len(world["teams"])
+    if at_date.year > INVENTED_CLANS_UNTIL or missing <= 0:
+        return
+    faces_file = archive.CACHE / "builtin_faces.json"
+    if not faces_file.exists():
+        print("no cache/builtin_faces.json: no invented clans")
+        return
+    faces = set(json.loads(faces_file.read_text(encoding="utf-8")))
+    real_nicks = {(i.get("nick") or "").lower() for i in arc.info.values()} | {r["Nick"].lower() for r in world["players"]}
+    real_teams = {display(t).lower() for t in arc.teams} | {t["Name"].lower() for t in world["teams"]}
+    _, defaults = read_table(GAME / "RealismOverhaul-emdb" / "Players.csv")
+    by_country: dict[str, list[dict]] = defaultdict(list)
+    for r in defaults:
+        if r["Nick"].lower() in faces and r["Nick"].lower() not in real_nicks and r.get("Gender", "MALE") != "FEMALE":
+            by_country[r["Country"]].append(r)
+    for rows in by_country.values():
+        rows.sort(key=lambda r: stable(r["Nick"]))
+    anyone = sorted((r for rs in by_country.values() for r in rs), key=lambda r: stable(r["Nick"], "any"))
+    countries = CLAN_COUNTRIES[at_date.year]
+    names = [n for n in CLAN_NAMES if n.lower() not in real_teams]
+    floor = min((int(t["Rating"]) for t in world["teams"]), default=6)
+    ers_floor = min((int(t["ERS"]) for t in world["teams"] if str(t["ERS"]).isdigit()), default=400)
+    used, taken = {r["Nick"] for r in world["players"]}, set()
+    made = 0
+    for i in range(min(missing, len(names))):
+        country = countries[i % len(countries)]
+        # Mostly players of the clan's country; a mixed clan where the game has too few of them.
+        pool = [r for r in by_country.get(country, []) if r["Nick"] not in taken][:5]
+        pool += [r for r in anyone if r["Nick"] not in taken and r not in pool][:5 - len(pool)]
+        if len(pool) < 5:
+            break
+        name = names[i]
+        nick_team = short_team(name)
+        rating = max(1, floor - 1 - stable(name) % 3)
+        squad = pool[:5]
+        rows = []
+        for k, d in enumerate(squad):
+            taken.add(d["Nick"])
+            skill = max(1, min(20, rating - 1 + stable(d["Nick"], "skill") % 3))
+            role = "AWPer" if k == 0 else "Rifler"
+            row = dict(ref.donor(skill, role, d["Nick"]))
+            age = 17 + stable(d["Nick"], "age") % 8
+            row.update({"Nick": d["Nick"], "Name": d["Name"], "Surname": d["Surname"], "Country": d["Country"] or country,
+                        "Team": nick_team, "Skill": skill, "Potential": min(20, skill + stable(d["Nick"], "pot") % 4),
+                        "Bio": "", "Id": d["Nick"], "HLTV": "", "Liquipedia": "", "Faceit": "", "PhotoUrl": "",
+                        "Retired": "", "Earnings": 0, "Role1": role, "Role2": "", "Role3": "",
+                        "Birthdate": dt.date(at_date.year - age, 1 + stable(d["Nick"], "m") % 12, 1 + stable(d["Nick"], "d") % 28).strftime("%d.%m.%Y"),
+                        "CreatedBy": "StoryMode-invented", "CreatedAt": ""})
+            used.add(d["Nick"])
+            rows.append(row)
+        _fill_roles(rows)
+        world["players"] += rows
+        world["order"][nick_team] = [r["Nick"] for r in rows]
+        world["teams"].append({"Nick": nick_team, "Name": name, "Country": country, "Earnings": 0, "Rating": rating,
+                               "ERS": max(50, ers_floor - 40 - stable(name) % 200),
+                               "Description": "", "Academy": "", "BgColor": "#%06x" % (stable(name) & 0xFFFFFF),
+                               "StartIGL": "", "Female": "", "CreatedBy": "StoryMode-invented"})
+        world.setdefault("invented_teams", []).append(name)
+        made += 1
+    real = len(world["teams"]) - made
+    leaves = clan_departures(world["invented_teams"], {t["Name"]: int(t["Rating"]) for t in world["teams"]}, real, at_date)
+    world["invented_teams"] = [{"name": n, "leaves": leaves[n]} for n in world["invented_teams"]]
+    print(f"{made} invented clans with the game's own players ({len(world['teams'])} teams); "
+          f"they leave from {min(leaves.values(), default='-')} to {max(leaves.values(), default='-')}")
+
+
+def real_teams_by_date(at_date: dt.date, real_now: int) -> list[tuple[dt.date, int]]:
+    """How many real teams the later start packs have (out/<year>-01-01), the scene's growth."""
+    points = [(at_date, real_now)]
+    for year in range(at_date.year + 1, at_date.year + 8):
+        pack = OUT / f"{year}-01-01"
+        if not (pack / "Teams.csv").exists():
+            continue
+        _, rows = read_table(pack / "Teams.csv")
+        invented_file = pack / "invented_teams.json"
+        invented = json.loads(invented_file.read_text(encoding="utf-8")) if invented_file.exists() else []
+        names = {(n["name"] if isinstance(n, dict) else n).lower() for n in invented}
+        points.append((dt.date(year, 1, 1), sum(1 for r in rows if r["Name"].lower() not in names)))
+    return points
+
+
+def clan_departures(names: list[str], rating: dict[str, int], real_now: int, at_date: dt.date) -> dict[str, str]:
+    """Each clan's day to break up: when the real scene has grown by one more team than the clans
+    gone before it, so the world keeps about CLAN_TARGET teams while the real ones replace them.
+    The weakest go first; none before March 2001, all by the end of 2005."""
+    points = real_teams_by_date(at_date, real_now)
+
+    def day_reaching(count: int) -> dt.date:
+        for (d0, c0), (d1, c1) in zip(points, points[1:]):
+            if c1 >= count > c0:
+                return d0 + dt.timedelta(days=round((d1 - d0).days * (count - c0) / (c1 - c0)))
+            if c0 >= count:
+                return d0
+        return dt.date(2005, 12, 31)
+
+    order = sorted(names, key=lambda n: (rating.get(n, 0), stable(n, "leave")))
+    earliest, latest = max(at_date + dt.timedelta(days=60), dt.date(2001, 3, 1)), dt.date(2005, 12, 31)
+    result = {}
+    for j, name in enumerate(order):
+        # Spread over the days around the target date, so clans leave on different days.
+        target = day_reaching(real_now + j + 1) + dt.timedelta(days=stable(name, "day") % 30)
+        result[name] = min(latest, max(earliest, target)).isoformat()
+    return result
+
+
 def _coaches(teams: dict, nick_of: dict, arc: Archive, ref: Reference, at: int) -> list[dict]:
     rows = []
     for team in teams:
@@ -747,6 +1112,7 @@ def main() -> None:
 
     ref, arc = Reference(args.reference), Archive()
     world = build(args.date, ref, arc)
+    invented_clans(world, args.date, ref, arc)
     out = args.out or OUT / args.date
     out.mkdir(parents=True, exist_ok=True)
     write_table(out / "Players.csv", ref.player_header, world["players"])
@@ -755,7 +1121,11 @@ def main() -> None:
     # Which wiki page each team is (logos.py): names alone are ambiguous ('Astralis' of 2004 and 2016).
     (out / "team_pages.tsv").write_text("".join(f"{n}\t{k}\n" for n, k in world["pages"].items()), encoding="utf-8")
     (out / "player_pages.tsv").write_text("".join(f"{n}\t{k}\n" for n, k in world["player_pages"].items()), encoding="utf-8")
+    # Players whose photo in the game's CustomAssets is really them (the mod shows the rest the pack's).
+    (out / "own_photos.json").write_text(json.dumps(world["own_photos"], ensure_ascii=False), encoding="utf-8")
     (out / "roster_order.json").write_text(json.dumps(world["order"], ensure_ascii=False), encoding="utf-8")
+    # The invented clans, which break up once the real scene has grown (StoryClans.cs).
+    (out / "invented_teams.json").write_text(json.dumps(world.get("invented_teams", []), ensure_ascii=False), encoding="utf-8")
     for name in ("Tournaments.csv", "Sponsors.csv"):
         (out / name).write_bytes((args.reference / name).read_bytes())
 

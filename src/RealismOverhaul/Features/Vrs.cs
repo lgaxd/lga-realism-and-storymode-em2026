@@ -322,9 +322,17 @@ public static class Vrs
         catch (Exception e) { Plugin.Log.LogError($"[VRS] could not order available teams: {e}"); }
     }
 
+    /// The game's invite windows are sized for a world of about this many teams: places 1-24 play
+    /// T1/T2, 25-64 T2/T3, 65-128 T3/T4, past 128 T4.
+    const int WindowWorld = 256;
+
     static void PlacePostfix(DataTeam teamInput, ref int __result)
     {
-        if (teamInput != null && _globalPlace.TryGetValue(teamInput.Id, out var place)) __result = place;
+        if (teamInput == null || !_globalPlace.TryGetValue(teamInput.Id, out var place)) return;
+        // A smaller world (48 teams in 2000) never reaches place 65, so no team was ever eligible
+        // for a T3 or T4: place the team at the same share of the ranking in a world of that size.
+        var count = _globalPlace.Count;
+        __result = count > 0 && count < WindowWorld ? (int)Math.Ceiling(place * (double)WindowWorld / count) : place;
     }
 
     static bool BeginPlace()

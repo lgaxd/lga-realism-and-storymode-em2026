@@ -438,6 +438,11 @@ def fetch(pack: Path) -> None:
     real = drawn = kept = sharpened = 0
     for i, (_, page, r) in enumerate(rows):
         target = folder / f"{safe(page)}.png"
+        if r.get("CreatedBy") == "StoryMode-invented":
+            # An invented clan: a real team of the same name ('Wolfpack') must not lend its logo.
+            monogram(r["Name"], r.get("BgColor") or "").save(target)
+            drawn += 1
+            continue
         srcs = choose(index.get(norm(page), []), r.get("Date") or at)
         try:
             if target.exists() and not is_placeholder(target, index):

@@ -33,6 +33,11 @@ public static class StoryStart
         harmony.PatchAll(typeof(StoryStart));
         harmony.PatchAll(typeof(StoryLogos));
         harmony.PatchAll(typeof(StoryCalendar));
+        StoryDebuts.Register();
+        harmony.PatchAll(typeof(StoryDebuts));
+        StoryClans.Register();
+        harmony.PatchAll(typeof(StoryClans));
+        StoryHistory.Apply(harmony);
         StoryLogos.RemoveCopies();
         ClassInjector.RegisterTypeInIl2Cpp<StoryLoaderBehaviour>();
         EraIndicator.Start();
@@ -193,6 +198,7 @@ public static class StoryStart
             {
                 Plugin.Log.LogInfo($"[StoryStart] Story Mode career (started {CareerStart})");
                 StoryLogos.Install(CareerStart);
+                StoryCalendar.RecheckLogos();
             }
         }
 

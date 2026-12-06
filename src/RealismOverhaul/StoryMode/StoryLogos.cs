@@ -12,7 +12,8 @@ namespace RealismOverhaul.StoryMode;
 /// another logo in another year ("Counter Logic Gaming" in 2016 is not the team of that name today),
 /// and the player's own CustomAssets stay exactly as he left them.
 ///   * Team logos: the world's logo first (it is the one of that year), CustomAssets otherwise.
-///   * Player photos: the player's own photo first, the world's otherwise.
+///   * Player photos: the player's own photo when it is this very person (own_photos.json), else
+///     the world's; a namesake of another decade never gets the player's photo.
 [HarmonyPatch]
 internal static class StoryLogos
 {
@@ -24,10 +25,77 @@ internal static class StoryLogos
     [HarmonyPatch(typeof(CustomAssetOverride), nameof(CustomAssetOverride.TryLoadOverride)), HarmonyPrefix]
     static bool TeamFromPack(ImageLoaderType type, string key, ref Sprite sprite, ref bool __result)
     {
-        if (type != ImageLoaderType.TEAM || Active is not { } start || string.IsNullOrEmpty(key)) return true;
-        if (!FromPack(start, "logos", key, ref sprite)) return true;
+        if (Active is not { } start || string.IsNullOrEmpty(key)) return true;
+        if (type == ImageLoaderType.TOURNAMENT)
+        {
+            // The calendar's events (StoryCalendar), one folder for every pack.
+            if (!FromFolder(Path.Combine(StoryDir, "tournaments"), key, ref sprite)) return true;
+        }
+        else if (type == ImageLoaderType.PLAYER)
+        {
+            // A real player who entered the career after its Start Date (StoryDebuts).
+            if (StoryDebuts.IsDebut(key) && FromFolder(Path.Combine(StoryDir, "debuts", "photos"), key, ref sprite))
+            {
+                __result = true;
+                return false;
+            }
+            // The player's own photo under this nick is used only when it is this very person
+            // (own_photos.json): draken of 2005 is not the draken whose photo the player keeps.
+            if (IsOwn(start, key)) return true;
+            if (!FromPack(start, "photos", key, ref sprite))
+            {
+                if (OwnList(start) == null) return true; // an older pack without the list: as before
+                __result = false;                        // a namesake: the game's default picture
+                return false;
+            }
+        }
+        else if (type != ImageLoaderType.TEAM) return true;
+        // A team founded after the Start Date (StoryDebuts) has its logo in the shared folder.
+        else if (!(StoryDebuts.IsDebutTeam(key) && FromFolder(Path.Combine(StoryDir, "debuts", "logos"), key, ref sprite))
+                 && !FromPack(start, "logos", key, ref sprite)) return true;
         __result = true;
         return false;
+    }
+
+    static readonly Dictionary<string, HashSet<string>?> OwnLists = new();
+
+    static HashSet<string>? OwnList(string start)
+    {
+        if (OwnLists.TryGetValue(start, out var list)) return list;
+        var path = Path.Combine(StoryDir, start, "own_photos.json");
+        try
+        {
+            list = File.Exists(path)
+                ? new HashSet<string>(JsonSerializer.Deserialize<List<string>>(File.ReadAllText(path)) ?? new(), StringComparer.OrdinalIgnoreCase)
+                : null;
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogWarning($"[StoryLogos] {path}: {e.Message}");
+            list = null;
+        }
+        return OwnLists[start] = list;
+    }
+
+    static bool IsOwn(string start, string nick) => OwnList(start) is not { } own || own.Contains(nick);
+
+    internal static bool HasEventLogo(string name) =>
+        File.Exists(Path.Combine(StoryDir, "tournaments", Safe(name) + ".png"));
+
+    static bool FromFolder(string dir, string key, ref Sprite sprite)
+    {
+        try
+        {
+            if (!File.Exists(Path.Combine(dir, Safe(key) + ".png"))) return false;
+            if (!CustomAssetOverride.TryLoadFile(dir, Safe(key), out var found) || found == null) return false;
+            sprite = found;
+            return true;
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogWarning($"[StoryLogos] tournaments/{key}: {e.Message}");
+            return false;
+        }
     }
 
     [HarmonyPatch(typeof(CustomAssetOverride), nameof(CustomAssetOverride.TryLoadOverride)), HarmonyPostfix]

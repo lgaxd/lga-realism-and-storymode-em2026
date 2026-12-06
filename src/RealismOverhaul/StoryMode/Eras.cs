@@ -64,6 +64,7 @@ public static class Eras
     /// The game version the Main Circuit played on a date (Game Updates of type "version").
     public static string VersionAt(DateTime date)
     {
+        if (StoryHistory.InventedVersionAt(date) is { } invented) return invented; // after history
         _versions ??= LoadVersions();
         var d = date.ToString("yyyy-MM-dd");
         var hit = _versions.LastOrDefault(v => string.CompareOrdinal(v.Date, d) <= 0);

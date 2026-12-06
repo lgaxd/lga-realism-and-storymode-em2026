@@ -260,6 +260,7 @@ def parse_tournament(soup: BeautifulSoup) -> dict:
         "kind": "tournament", "name": name, "series": ib.get("Series"), "organizer": ib.get("Organizer"),
         "game": ib.get("Game"), "type": ib.get("Type"), "location": ib.get("Location"),
         "country": flag_country(_infobox_value(soup, "Location")),
+        "logo": _logo(soup),
         "prize_pool": money(ib.get("Prize Pool")), "start": date(ib.get("Start Date")), "end": date(ib.get("End Date")),
         "teams": ib.get("Teams"), "tier": ib.get("Liquipedia Tier"), "restrictions": ib.get("Restrictions"),
         "placements": placements, "rosters": rosters,
