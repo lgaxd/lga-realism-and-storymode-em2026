@@ -98,7 +98,7 @@ public static class RosterSuggestions
         // Drop history older than anything we compare against.
         foreach (var list in _history.Values) list.RemoveAll(e => e.Day < today - window - BaselineDays);
 
-        for (var i = 0; i < squad.Count; i++)
+        for (var i = 0; i < Math.Min(5, squad.Count); i++) // the lineup: the first five of the Main Roster
         {
             var id = squad[i];
             if (!_history.TryGetValue(id, out var list)) continue;
@@ -115,8 +115,8 @@ public static class RosterSuggestions
             if (p == null) continue;
             _lastSuggested[id] = today;
             var suggestions = FindSuggestions(p, club);
-            Plugin.Log.LogInfo($"[RosterSuggestions] Performance Slump: {id} {recentAvg:F2} over {recent.Count} maps vs baseline {baseAvg:F2} ({baseline.Count} maps); " +
-                               $"suggesting {string.Join(", ", suggestions.Select(s => s.Id))}");
+            Plugin.Log.LogInfo($"[RosterSuggestions] Performance Slump: {DataPlayers.Get(id)?.Nick ?? id} {recentAvg:F2} over {recent.Count} maps vs baseline {baseAvg:F2} ({baseline.Count} maps); " +
+                               $"suggesting {string.Join(", ", suggestions.Select(s => s.Nick))}");
             SendEmail(p, club, recentAvg, baseAvg, recent.Count, suggestions);
         }
     }
@@ -136,7 +136,7 @@ public static class RosterSuggestions
         }
         if (weakest == null) return;
         var suggestions = FindSuggestions(weakest, club);
-        Plugin.Log.LogInfo($"[RosterSuggestions] FORCED TEST for {weakest.Id} ({Roles.RolesOf(weakest).Primary}): suggesting {string.Join(", ", suggestions.Select(s => s.Id))}");
+        Plugin.Log.LogInfo($"[RosterSuggestions] FORCED TEST for {weakest.Nick} ({Roles.RolesOf(weakest).Primary}): suggesting {string.Join(", ", suggestions.Select(s => s.Nick))}");
         SendEmail(weakest, club, 0.85f, 1.00f, 12, suggestions);
     }
 
@@ -188,16 +188,16 @@ public static class RosterSuggestions
         var role = Roles.RolesOf(slumping).Primary;
         var window = Plugin.Flags.SlumpWindowDays.Value / 7;
 
-        var subject = pt ? $"Queda de rendimento: {slumping.Id}" : $"Performance slump: {slumping.Id}";
+        var subject = pt ? $"Queda de rendimento: {slumping.Nick}" : $"Performance slump: {slumping.Nick}";
         string body;
         if (suggestions.Count > 0)
             body = pt
-                ? $"{slumping.Id} está rendendo {drop:F0}% abaixo do próprio nível nas últimas {window} semanas (rating {recentAvg:F2} em {maps} mapas, contra {baseAvg:F2} antes). Se quiser reforçar a função de {role}, estas opções cabem no nosso orçamento:"
-                : $"{slumping.Id} has been playing {drop:F0}% below his own level for the last {window} weeks (rating {recentAvg:F2} over {maps} maps, against {baseAvg:F2} before). If you want to strengthen the {role} role, these options fit our budget:";
+                ? $"{slumping.Nick} está rendendo {drop:F0}% abaixo do próprio nível nas últimas {window} semanas (rating {recentAvg:F2} em {maps} mapas, contra {baseAvg:F2} antes). Se quiser reforçar a função de {role}, estas opções cabem no nosso orçamento:"
+                : $"{slumping.Nick} has been playing {drop:F0}% below his own level for the last {window} weeks (rating {recentAvg:F2} over {maps} maps, against {baseAvg:F2} before). If you want to strengthen the {role} role, these options fit our budget:";
         else
             body = pt
-                ? $"{slumping.Id} está rendendo {drop:F0}% abaixo do próprio nível nas últimas {window} semanas (rating {recentAvg:F2} em {maps} mapas, contra {baseAvg:F2} antes). Procurei substitutos para a função de {role}, mas nenhum que seja melhor cabe no orçamento agora."
-                : $"{slumping.Id} has been playing {drop:F0}% below his own level for the last {window} weeks (rating {recentAvg:F2} over {maps} maps, against {baseAvg:F2} before). I looked for replacements for the {role} role, but no better one fits the budget right now.";
+                ? $"{slumping.Nick} está rendendo {drop:F0}% abaixo do próprio nível nas últimas {window} semanas (rating {recentAvg:F2} em {maps} mapas, contra {baseAvg:F2} antes). Procurei substitutos para a função de {role}, mas nenhum que seja melhor cabe no orçamento agora."
+                : $"{slumping.Nick} has been playing {drop:F0}% below his own level for the last {window} weeks (rating {recentAvg:F2} over {maps} maps, against {baseAvg:F2} before). I looked for replacements for the {role} role, but no better one fits the budget right now.";
 
         var list = new Il2CppSystem.Collections.Generic.List<DataPlayer>();
         foreach (var s in suggestions) list.Add(s);

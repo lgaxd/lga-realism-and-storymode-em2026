@@ -109,6 +109,12 @@ public class FeatureFlags(ConfigFile config)
     public ConfigEntry<bool> Relationships { get; } = config.Bind("Features", "Relationships", true,
         "Now and then two teammates become a Duo (both play better together) or Rivals (both play worse), likelier a Duo between players of one country; it grows over months together and shows in their profiles.");
 
+    public ConfigEntry<bool> Languages { get; } = config.Bind("Features", "Languages", true,
+        "Players speak languages (native, English and more, by %). Language Cohesion comes from them, players learn the language of a three-player core, and AI clubs prefer players who speak their language.");
+
+    public ConfigEntry<float> LanguageCohesionWeight { get; } = config.Bind("Tuning", "LanguageCohesionWeight", 4f,
+        new ConfigDescription("How much more Language Cohesion counts in match odds than in the base game (1 = the game's weight).", new AcceptableValueRange<float>(0f, 6f)));
+
     public ConfigEntry<bool> LanCrowd { get; } = config.Bind("Features", "LanCrowd", true,
         "A live crowd while watching LAN matches (CC0 sounds from tools/crowd/fetch_crowd.py in plugins/RealismOverhaul/crowd).");
 

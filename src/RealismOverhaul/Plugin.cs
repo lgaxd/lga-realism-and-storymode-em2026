@@ -76,6 +76,8 @@ public class Plugin : BasePlugin
             Features.SponsorTiers.Apply(harmony);
         if (Flags.Relationships.Value)
             Features.Relationships.Apply(harmony);
+        if (Flags.Languages.Value)
+            Features.Languages.Apply(harmony);
 
         if (Flags.ExportDefaultDatabase.Value)
             Infrastructure.EmdbExport.Run();
