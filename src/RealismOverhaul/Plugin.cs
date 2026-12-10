@@ -74,6 +74,8 @@ public class Plugin : BasePlugin
             Features.RoundSwing.Apply(harmony);
         if (Flags.SponsorTiers.Value)
             Features.SponsorTiers.Apply(harmony);
+        if (Flags.Relationships.Value)
+            Features.Relationships.Apply(harmony);
 
         if (Flags.ExportDefaultDatabase.Value)
             Infrastructure.EmdbExport.Run();

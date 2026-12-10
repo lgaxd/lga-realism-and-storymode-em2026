@@ -106,6 +106,9 @@ public class FeatureFlags(ConfigFile config)
     public ConfigEntry<bool> SponsorTiers { get; } = config.Bind("Features", "SponsorTiers", true,
         "Each sponsor tier has requirements (world ranking, a recent result, a sponsor of the tier below), listed on the sponsor's page; offers wait until they are met.");
 
+    public ConfigEntry<bool> Relationships { get; } = config.Bind("Features", "Relationships", true,
+        "Now and then two teammates become a Duo (both play better together) or Rivals (both play worse), likelier a Duo between players of one country; it grows over months together and shows in their profiles.");
+
     public ConfigEntry<bool> LanCrowd { get; } = config.Bind("Features", "LanCrowd", true,
         "A live crowd while watching LAN matches (CC0 sounds from tools/crowd/fetch_crowd.py in plugins/RealismOverhaul/crowd).");
 
