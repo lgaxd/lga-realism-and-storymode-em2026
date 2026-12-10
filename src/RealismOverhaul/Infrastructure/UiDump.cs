@@ -19,7 +19,7 @@ public static class UiDump
         Plugin.Log.LogInfo($"[UiDump] will write screen layouts to {FilePath}");
     }
 
-    static void Dump(string screen, Component root)
+    internal static void Dump(string screen, Component root)
     {
         if (root == null || !_dumped.Add(screen)) return;
         try

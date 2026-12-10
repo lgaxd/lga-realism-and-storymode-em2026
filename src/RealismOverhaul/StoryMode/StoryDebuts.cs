@@ -115,6 +115,7 @@ internal static class StoryDebuts
             {
                 _recovered = true;
                 RecoverTeams(start, todayText);
+                ReplaceDuplicates();
             }
             TeamDebuts(start, todayText);
             Renames(start, todayText);
@@ -142,9 +143,15 @@ internal static class StoryDebuts
         while (_next < list.Count && string.CompareOrdinal(list[_next].debut, start) <= 0) _next++;
     }
 
-    static Dictionary<string, int>? _worldNicks;
+    sealed record Known(int Year, string Country, string FullName);
 
-    /// Already in the world: same nick and birth year (the pack has him, or a save already does).
+    static Dictionary<string, Known>? _worldNicks;
+
+    static Known KnownOf(DataPlayer p) => new(p.BirthDate.Year, p.Country ?? "", $"{p.Name} {p.Surname}".Trim());
+
+    /// Already in the world (the pack has him, or a save already does): the same nick, and the
+    /// same real name, or the same country and a birth year at most two apart (birth years are
+    /// often guessed from the debut).
     static bool InWorld(Debut d)
     {
         if (_worldNicks == null)
@@ -154,11 +161,66 @@ internal static class StoryDebuts
             for (int i = 0, n = Count(players); i < n; i++)
             {
                 var p = players[i];
-                if (p?.Nick != null) _worldNicks[p.Nick] = p.BirthDate.Year;
+                if (p?.Nick != null) _worldNicks[p.Nick] = KnownOf(p);
             }
         }
-        if (!d.row.TryGetValue("Nick", out var nick) || !_worldNicks.TryGetValue(nick, out var year)) return false;
-        return Birth(d) is not { } b || b.Year == year;
+        if (!d.row.TryGetValue("Nick", out var nick) || !_worldNicks.TryGetValue(nick, out var known)) return false;
+        string Cell(string k) => d.row.TryGetValue(k, out var v) ? v : "";
+        return SamePerson(known, Birth(d)?.Year, Cell("Country"), $"{Cell("Name")} {Cell("Surname")}".Trim());
+    }
+
+    static bool SamePerson(Known a, int? year, string country, string fullName)
+    {
+        if (a.FullName.Length > 0 && fullName.Length > 0)
+            return string.Equals(Fold(a.FullName), Fold(fullName), StringComparison.Ordinal);
+        return (string.IsNullOrEmpty(country) || a.Country == country) && (year is not { } y || Math.Abs(y - a.Year) <= 2);
+    }
+
+    static string Fold(string s) =>
+        new(s.Normalize(System.Text.NormalizationForm.FormD).Where(char.IsLetter).Select(char.ToLowerInvariant).ToArray());
+
+    /// Careers played before debuts.json knew a player twice (his Liquipedia page and his HLTV
+    /// page) have him twice: the second time as "nick 2". That copy becomes a player the game
+    /// invents (name, nick and photo of its own) and keeps his team, contract and level.
+    static void ReplaceDuplicates()
+    {
+        var players = DataPlayers.List;
+        var byNick = new Dictionary<string, DataPlayer>(StringComparer.OrdinalIgnoreCase);
+        var copies = new List<(DataPlayer copy, string root)>();
+        for (int i = 0, n = Count(players); i < n; i++)
+        {
+            if (players[i] is not { } p || string.IsNullOrEmpty(p.Nick)) continue;
+            byNick.TryAdd(p.Nick, p);
+            var m = System.Text.RegularExpressions.Regex.Match(p.Nick, @"^(.+) (\d{1,2})$");
+            if (m.Success && AddedNicks.Contains(p.Nick)) copies.Add((p, m.Groups[1].Value));
+        }
+        var replaced = new List<string>();
+        foreach (var (copy, root) in copies)
+        {
+            if (!byNick.TryGetValue(root, out var original) || original == copy) continue;
+            if (!SamePerson(KnownOf(original), copy.BirthDate.Year, copy.Country ?? "", $"{copy.Name} {copy.Surname}".Trim())) continue;
+            var old = copy.Nick;
+            try
+            {
+                var fake = PlayerGeneration.GeneratePlayer(false, PlayerGeneration.Instance?._photoSO, new Il2CppSystem.Nullable<float>(0.3f), copy.Country, false);
+                if (fake == null) continue;
+                var nick = fake.Nick;
+                for (var k = 2; byNick.ContainsKey(nick); k++) nick = $"{fake.Nick}{k}";
+                copy.Nick = nick;
+                copy.Name = fake.Name;
+                copy.Surname = fake.Surname;
+                copy.PhotoKey = fake.PhotoKey;
+                copy.IsCustomPhoto = false;
+                AddedNicks.Remove(old);
+                byNick.Remove(old);
+                byNick[nick] = copy;
+                _worldNicks?.Remove(old);
+                replaced.Add($"{old} -> {nick}");
+            }
+            catch (Exception e) { Plugin.Log.LogWarning($"[StoryDebuts] {old}: {e.Message}"); }
+        }
+        if (replaced.Count > 0)
+            Plugin.Log.LogInfo($"[StoryDebuts] {replaced.Count} players who were in the world twice are replaced by invented ones: {string.Join(", ", replaced)}");
     }
 
     static DateTime? Birth(Debut d) =>
@@ -215,7 +277,7 @@ internal static class StoryDebuts
         DataPlayers.Add(p);
         RetirementRoll.TakeBirthsOwed(1); // he is the newcomer the game owed for a retirement
         AddedNicks.Add(p.Nick);
-        _worldNicks?.TryAdd(p.Nick, p.BirthDate.Year);
+        _worldNicks?.TryAdd(p.Nick, KnownOf(p));
         return p;
     }
 

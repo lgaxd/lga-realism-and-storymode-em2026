@@ -70,6 +70,8 @@ public class Plugin : BasePlugin
             Features.WatchRewards.Apply(harmony);
         if (Flags.LanCrowd.Value)
             Features.LanCrowd.Apply(harmony);
+        if (Flags.RoundSwing.Value)
+            Features.RoundSwing.Apply(harmony);
 
         if (Flags.ExportDefaultDatabase.Value)
             Infrastructure.EmdbExport.Run();

@@ -25,6 +25,7 @@ import json
 import sys
 
 import snapshot
+from hltv import same_person
 
 OUT = snapshot.OUT / "debuts.json"
 GAME_STORY = snapshot.GAME / "plugins" / "RealismOverhaul" / "story"
@@ -42,7 +43,77 @@ def quarters():
                 yield d.isoformat()
 
 
+def _nick_key(nick: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", nick.lower()) or nick.lower()
+
+
+def _same_player(a: dict, b: dict) -> bool:
+    """Two records of one person: Liquipedia's page and HLTV's, or a roster entry HLTV made real.
+    Their birth years are often guesses (1 July of a year read from the debut) a year or more apart.
+      * both have a real name: the same name, and the same country or debuts at most 4 years apart;
+      * otherwise: the same country, and birth years at most 2 apart."""
+    ra, rb = a["row"], b["row"]
+    na, nb = f"{ra.get('Name', '')} {ra.get('Surname', '')}".strip(), f"{rb.get('Name', '')} {rb.get('Surname', '')}".strip()
+    ca, cb = ra.get("Country", ""), rb.get("Country", "")
+    if na and nb:
+        if not same_person(na, nb):
+            return False
+        return ca == cb or abs(int(a["debut"][:4]) - int(b["debut"][:4])) <= 4
+    if ca != cb:
+        return False
+    ya, yb = ra.get("Birthdate", "")[-4:], rb.get("Birthdate", "")[-4:]
+    return not (ya.isdigit() and yb.isdigit()) or abs(int(ya) - int(yb)) <= 2
+
+
+def dedupe(records: list[dict], team_records: list[dict]) -> list[dict]:
+    """One record per person: the earliest debut stays and takes what the other knew (the real
+    name, a real birth date, the skill of each quarter); a team's first roster points at it.
+    In a career the second record became a namesake "nick 2" (the mod keeps nicks unique)."""
+    records = sorted(records, key=lambda r: r["debut"])
+    kept: dict[str, list[dict]] = {}
+    moved: dict[str, str] = {}
+    out, report = [], []
+    for r in records:
+        group = kept.setdefault(_nick_key(r["row"].get("Nick", "")), [])
+        same = next((k for k in group if _same_player(k, r)), None)
+        if same is None:
+            group.append(r)
+            out.append(r)
+            continue
+        row, other = same["row"], r["row"]
+        if not row.get("Name") and other.get("Name"):
+            row["Name"], row["Surname"] = other.get("Name", ""), other.get("Surname", "")
+        guessed = lambda b: not b or b.startswith("01.07.")
+        if guessed(row.get("Birthdate", "")) and not guessed(other.get("Birthdate", "")):
+            row["Birthdate"] = other["Birthdate"]
+        for at, s in r["skills"].items():
+            same["skills"][at] = max(s, same["skills"].get(at, 0))
+        same["peak"] = max(same["skills"].values())
+        if "team" not in same and "team" in r and r["first_on_team"] == same["first_on_team"]:
+            same["team"] = r["team"]
+        moved[r["page"]] = same["page"]
+        report.append(f"{r['page']}\t{r['debut']}\t{same['page']}\t{same['debut']}\t{row.get('Nick', '')}\n")
+    for t in team_records:
+        roster = []
+        for p in t["roster"]:
+            p = moved.get(p, p)
+            if p not in roster:
+                roster.append(p)
+        t["roster"] = roster
+    (snapshot.OUT / "debuts_merged.tsv").write_text("page\tdebut\tkept as\tdebut\tnick\n" + "".join(report), encoding="utf-8")
+    print(f"  {len(report)} players were in twice (out/debuts_merged.tsv)")
+    return out
+
+
 def main() -> None:
+    if "--dedupe" in sys.argv:  # only merge the people out/debuts.json holds twice
+        data = json.loads(OUT.read_text(encoding="utf-8"))
+        data["players"] = dedupe(data["players"], data["teams"])
+        OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        if "--install" in sys.argv:
+            (GAME_STORY / "debuts.json").write_bytes(OUT.read_bytes())
+            print(f"installed {GAME_STORY / 'debuts.json'}")
+        return
     ref, arc = snapshot.Reference(snapshot.DEFAULT_REFERENCE), snapshot.Archive()
     first_row: dict[str, tuple[str, dict]] = {}
     skills: dict[str, dict[str, int]] = {}
@@ -120,7 +191,7 @@ def main() -> None:
             r = by_page.get(p)
             if r and r["first_on_team"] == t["first_on_team"] and "team" not in r:
                 r["team"] = t["page"]  # he enters the scene with this team
-    records.sort(key=lambda r: r["debut"])
+    records = dedupe(records, team_records)
     OUT.write_text(json.dumps({"source": "Liquipedia (CC-BY-SA 3.0), via the Internet Archive; levels from the reference database",
                                "players": records, "teams": team_records}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     # A pack-like folder for logos.py: `logos.py photos out/debuts` fetches their photos into the

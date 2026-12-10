@@ -100,6 +100,9 @@ public class FeatureFlags(ConfigFile config)
     public ConfigEntry<bool> WatchRewards { get; } = config.Bind("Features", "WatchRewards", true,
         "Watching your own official match to the end gives Team Bond, Coach Reading experience and a Video Review (faster training for a week).");
 
+    public ConfigEntry<bool> RoundSwing { get; } = config.Bind("Features", "RoundSwing", true,
+        "Round Swing (round win chance a player adds per round, estimated from kills, opening duels, trades, clutches, the bomb and damage) on each map's scoreboard and the player's statistics page.");
+
     public ConfigEntry<bool> LanCrowd { get; } = config.Bind("Features", "LanCrowd", true,
         "A live crowd while watching LAN matches (CC0 sounds from tools/crowd/fetch_crowd.py in plugins/RealismOverhaul/crowd).");
 
