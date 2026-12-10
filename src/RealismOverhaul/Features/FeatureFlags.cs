@@ -103,6 +103,9 @@ public class FeatureFlags(ConfigFile config)
     public ConfigEntry<bool> RoundSwing { get; } = config.Bind("Features", "RoundSwing", true,
         "Round Swing (round win chance a player adds per round, estimated from kills, opening duels, trades, clutches, the bomb and damage) on each map's scoreboard and the player's statistics page.");
 
+    public ConfigEntry<bool> SponsorTiers { get; } = config.Bind("Features", "SponsorTiers", true,
+        "Each sponsor tier has requirements (world ranking, a recent result, a sponsor of the tier below), listed on the sponsor's page; offers wait until they are met.");
+
     public ConfigEntry<bool> LanCrowd { get; } = config.Bind("Features", "LanCrowd", true,
         "A live crowd while watching LAN matches (CC0 sounds from tools/crowd/fetch_crowd.py in plugins/RealismOverhaul/crowd).");
 

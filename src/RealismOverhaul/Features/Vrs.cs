@@ -269,6 +269,14 @@ public static class Vrs
 
     public static Region RegionOf(DataTeam t) => RegionOfTeam(t);
 
+    /// The team's place among all active teams by VRS points (1 = best).
+    public static int WorldRank(DataTeam t)
+    {
+        EnsureComputed();
+        var mine = PointsOf(t);
+        return 1 + AllTeams().Count(x => x.Id != t.Id && PointsOf(x) > mine);
+    }
+
     /// Teams ordered by VRS, the three Regions interleaved by quota (Europe 2 : Americas 1 : Asia 1).
     static List<DataTeam> QuotaOrder(IEnumerable<DataTeam> teams)
     {

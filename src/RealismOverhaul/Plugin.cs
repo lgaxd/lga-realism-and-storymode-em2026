@@ -72,6 +72,8 @@ public class Plugin : BasePlugin
             Features.LanCrowd.Apply(harmony);
         if (Flags.RoundSwing.Value)
             Features.RoundSwing.Apply(harmony);
+        if (Flags.SponsorTiers.Value)
+            Features.SponsorTiers.Apply(harmony);
 
         if (Flags.ExportDefaultDatabase.Value)
             Infrastructure.EmdbExport.Run();
