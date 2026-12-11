@@ -118,6 +118,12 @@ public class FeatureFlags(ConfigFile config)
     public ConfigEntry<bool> BankLoans { get; } = config.Bind("Features", "BankLoans", true,
         "A BANK button on the Finances screen: borrow up to four months of income at a rate set by the world ranking, repaid on the 1st of each month; missed installments block paid transfers and B+ sponsors, three in a row are a default.");
 
+    public ConfigEntry<bool> CeoCareer { get; } = config.Bind("Features", "CeoCareer", true,
+        "The board reviews the CEO every month (confidence on a BOARD button in Finances); a CEO it loses faith in is fired and picks a new club from offers, and a successful one may be approached by bigger clubs.");
+
+    public ConfigEntry<bool> CeoTestFiring { get; } = config.Bind("Debug", "CeoTestFiring", false,
+        "Set to true to be fired on the next day (to try the job offers); it switches itself back off.");
+
     public ConfigEntry<bool> LanCrowd { get; } = config.Bind("Features", "LanCrowd", true,
         "A live crowd while watching LAN matches (CC0 sounds from tools/crowd/fetch_crowd.py in plugins/RealismOverhaul/crowd).");
 

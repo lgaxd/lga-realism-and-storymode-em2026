@@ -80,6 +80,8 @@ public class Plugin : BasePlugin
             Features.Languages.Apply(harmony);
         if (Flags.BankLoans.Value)
             Features.BankLoans.Apply(harmony);
+        if (Flags.CeoCareer.Value)
+            Features.CeoCareer.Apply(harmony);
 
         if (Flags.ExportDefaultDatabase.Value)
             Infrastructure.EmdbExport.Run();

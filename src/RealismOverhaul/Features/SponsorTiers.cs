@@ -71,24 +71,34 @@ public static class SponsorTiers
     /// The team's places at events that ended in the last 12 months.
     static List<(int, int)> Results(string teamId)
     {
-        var list = new List<(int, int)>();
+        var d = GlobalValues.CurrentDate;
+        var today = new DateTime(d.Year, d.Month, d.Day);
+        return ResultsBetween(teamId, today.AddDays(-365), today).Select(r => (r.Level, r.Place)).ToList();
+    }
+
+    /// The team's places at events that ended between the two dates (level: Major 4, A 3, B 2, C 1).
+    public static List<(int Level, int Place, string Event)> ResultsBetween(string teamId, DateTime from, DateTime to)
+    {
+        var list = new List<(int, int, string)>();
         try
         {
-            var today = GlobalValues.CurrentDate.Date;
-            var from = today.AddDays(-365);
-            var all = DataTournaments.GetByDateRange(today.AddDays(-430), today,
+            var all = DataTournaments.GetByDateRange(Il(from.AddDays(-65)), Il(to),
                 DelegateSupport.ConvertDelegate<Il2CppSystem.Predicate<DataTournament>>(new Func<DataTournament, bool>(t => t != null && t.State == TournamentState.Finished)));
             for (var i = 0; all != null && i < all.Count; i++)
             {
                 var t = all[i];
-                if (t == null || t.DateEnd < from) continue;
+                if (t == null) continue;
+                var end = new DateTime(t.DateEnd.Year, t.DateEnd.Month, t.DateEnd.Day);
+                if (end < from || end > to) continue;
                 var places = DataTournaments.HistoryRow.Of(t)?.Places;
-                if (places != null && places.ContainsKey(teamId)) list.Add((Level(t.Tier), places[teamId]));
+                if (places != null && places.ContainsKey(teamId)) list.Add((Level(t.Tier), places[teamId], t.Name ?? ""));
             }
         }
         catch (Exception e) { Plugin.Log.LogWarning($"[SponsorTiers] results: {e.Message}"); }
         return list;
     }
+
+    static Il2CppSystem.DateTime Il(DateTime d) => new(d.Year, d.Month, d.Day);
 
     static Tier? BestSponsor(DataTeam team)
     {
