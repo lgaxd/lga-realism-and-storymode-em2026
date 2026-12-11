@@ -136,6 +136,8 @@ public static class SponsorTiers
                 ? $"Um patrocinador {Name(need)}{(need == Tier.A ? "" : " ou maior")} com contrato"
                 : $"A {Name(need)}{(need == Tier.A ? "" : " or better")} sponsor under contract"));
         }
+        if (tier >= Tier.B && BankLoans.SponsorWorry() is { } worry)
+            checks.Add(new(false, worry));
         return checks;
     }
 

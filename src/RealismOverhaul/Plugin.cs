@@ -78,6 +78,8 @@ public class Plugin : BasePlugin
             Features.Relationships.Apply(harmony);
         if (Flags.Languages.Value)
             Features.Languages.Apply(harmony);
+        if (Flags.BankLoans.Value)
+            Features.BankLoans.Apply(harmony);
 
         if (Flags.ExportDefaultDatabase.Value)
             Infrastructure.EmdbExport.Run();

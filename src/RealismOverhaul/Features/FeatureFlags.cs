@@ -115,6 +115,9 @@ public class FeatureFlags(ConfigFile config)
     public ConfigEntry<float> LanguageCohesionWeight { get; } = config.Bind("Tuning", "LanguageCohesionWeight", 4f,
         new ConfigDescription("How much more Language Cohesion counts in match odds than in the base game (1 = the game's weight).", new AcceptableValueRange<float>(0f, 6f)));
 
+    public ConfigEntry<bool> BankLoans { get; } = config.Bind("Features", "BankLoans", true,
+        "A BANK button on the Finances screen: borrow up to four months of income at a rate set by the world ranking, repaid on the 1st of each month; missed installments block paid transfers and B+ sponsors, three in a row are a default.");
+
     public ConfigEntry<bool> LanCrowd { get; } = config.Bind("Features", "LanCrowd", true,
         "A live crowd while watching LAN matches (CC0 sounds from tools/crowd/fetch_crowd.py in plugins/RealismOverhaul/crowd).");
 
