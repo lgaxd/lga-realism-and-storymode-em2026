@@ -121,6 +121,9 @@ public class FeatureFlags(ConfigFile config)
     public ConfigEntry<bool> CeoCareer { get; } = config.Bind("Features", "CeoCareer", true,
         "The board reviews the CEO every month (confidence on a BOARD button in Finances); a CEO it loses faith in is fired and picks a new club from offers, and a successful one may be approached by bigger clubs.");
 
+    public ConfigEntry<bool> Lifestyle { get; } = config.Bind("Features", "Lifestyle", true,
+        "The CEO's personal life (a tab in the CEO panel): a personal wallet with salary and lifestyle bills, an own-salary setting, a cut of prize money, and health that follows working hours and vacations and weighs on the CEO's attributes.");
+
     public ConfigEntry<bool> CeoTestFiring { get; } = config.Bind("Debug", "CeoTestFiring", false,
         "Set to true to be fired on the next day (to try the job offers); it switches itself back off.");
 

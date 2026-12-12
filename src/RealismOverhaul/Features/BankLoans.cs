@@ -147,10 +147,10 @@ public static class BankLoans
     static readonly BudgetType[] PayOrder =
         { BudgetType.UNALLOCATED, BudgetType.OPERATIONAL, BudgetType.MARKETING, BudgetType.TRANSFER, BudgetType.WAGE };
 
-    static void Record(int amount, BudgetType basket, string description)
+    static void Record(int amount, BudgetType basket, string description, FinanceType type = FinanceType.LOAN)
     {
         var ledger = Ledger;
-        var tx = new DataTransaction(amount, FinanceType.LOAN, basket, description, ledger.Transactions);
+        var tx = new DataTransaction(amount, type, basket, description, ledger.Transactions);
         ledger.Transactions.Add(tx);
     }
 
@@ -163,7 +163,7 @@ public static class BankLoans
 
     /// Takes the amount from the given baskets, in order, as far as they hold money; what is left
     /// comes out of the last one (only when the whole purse covers it).
-    static int Withdraw(int amount, string description, BudgetType[] from, bool all)
+    static int Withdraw(int amount, string description, BudgetType[] from, bool all, FinanceType type = FinanceType.LOAN)
     {
         var ledger = Ledger;
         var left = amount;
@@ -183,10 +183,25 @@ public static class BankLoans
             left = 0;
         }
         var taken = amount - left;
-        if (taken > 0) Record(-taken, first, description);
+        if (taken > 0) Record(-taken, first, description, type);
         Changed();
         return taken;
     }
+
+    /// For other features: takes money out of the club's budgets (unallocated first), as far as they hold it.
+    internal static int TakeFromOrg(int amount, string description, FinanceType type) =>
+        amount <= 0 ? 0 : Withdraw(amount, description, PayOrder, false, type);
+
+    /// For other features: puts money into the club's unallocated budget.
+    internal static void GiveToOrg(int amount, string description, FinanceType type)
+    {
+        if (amount <= 0) return;
+        Ledger.Add(BudgetType.UNALLOCATED, amount);
+        Record(amount, BudgetType.UNALLOCATED, description, type);
+        Changed();
+    }
+
+    public static bool HasLoan => _loan != null;
 
     static void Changed()
     {

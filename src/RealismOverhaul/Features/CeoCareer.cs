@@ -267,6 +267,46 @@ public static class CeoCareer
 
     // ------------------------------------------------------------------ changing clubs
 
+    /// The game keeps one Status per sponsor, meant for the player's club: ContractSigned shows
+    /// FIRE instead of OFFER. The club's sponsor list is the truth; after a change of club the
+    /// new club's sponsors become "signed" and the old club's become available again.
+    internal static void SyncSponsors(DataTeam? team)
+    {
+        if (team == null || team.IsAcademy) return;
+        try
+        {
+            var mine = new HashSet<string>();
+            var ids = team.SponsorList;
+            for (var i = 0; ids != null && i < ids.Count; i++) mine.Add(ids[i]);
+            var list = DataSponsors.List;
+            if (list == null) return;
+            var n = list.Cast<Il2CppSystem.Collections.Generic.IReadOnlyCollection<DataSponsor>>().Count;
+            int signed = 0, freed = 0;
+            for (var i = 0; i < n; i++)
+            {
+                var s = list[i];
+                if (s == null) continue;
+                if (mine.Contains(s.Id))
+                {
+                    if (s.Status == SponsorStatus.ContractSigned) continue;
+                    s.Status = SponsorStatus.ContractSigned;
+                    if (!s._isQuestsInitialized) s.InitializeQuest();
+                    signed++;
+                }
+                else if (s.Status == SponsorStatus.ContractSigned)
+                {
+                    s.Status = SponsorStatus.Available;
+                    freed++;
+                }
+            }
+            if (signed + freed > 0) Plugin.Log.LogInfo($"[CeoCareer] sponsors of {team.Name}: {signed} marked as signed, {freed} from the old club available again");
+        }
+        catch (Exception e) { Plugin.Log.LogWarning($"[CeoCareer] sponsors: {e.Message}"); }
+    }
+
+    [HarmonyPatch(typeof(ChooseOfSponsors), nameof(ChooseOfSponsors.OnEnable)), HarmonyPrefix]
+    static void SponsorsScreenPrefix() => SyncSponsors(GlobalValues.DataTeam);
+
     static void Switch(DataTeam to)
     {
         var old = GlobalValues.DataTeam;
@@ -324,8 +364,10 @@ public static class CeoCareer
         }
         try { DataFinances.Academy?.ZeroAllBaskets(); } catch { }
 
-        _history.Add(new Stint(old.Id, old.Name, _hired, today, resigned ? "left" : "fired"));
+        var stint = new Stint(old.Id, old.Name, _hired, today, resigned ? "left" : "fired");
+        if (!_history.Contains(stint)) _history.Add(stint);
         StartJob(to, today);
+        SyncSponsors(to);
         Mail(to, pt ? $"Bem-vindo ao {to.Name}" : $"Welcome to {to.Name}",
             pt ? $"A diretoria do {to.Name} dá as boas-vindas ao novo CEO. A meta é o top {_target} do ranking mundial. O orçamento do clube já está nas Finanças."
                : $"The board of {to.Name} welcomes its new CEO. The target is the top {_target} of the world ranking. The club's budget is in Finances.");
@@ -389,6 +431,42 @@ public static class CeoCareer
 
     // ------------------------------------------------------------------ the BOARD button
 
+    /// Other parts of the CEO's life add their own tabs to the panel.
+    public sealed record Tab(string Id, Func<bool, string> Title, Action<Transform, TMP_Text, bool> Draw);
+
+    static readonly List<Tab> _tabs = new();
+    static string _tab = "board";
+
+    public static void AddTab(Tab tab) => _tabs.Add(tab);
+
+    /// Draws the panel again (after a choice in a tab).
+    public static void Redraw()
+    {
+        if (_modal != null && !_modal.WasCollected) OpenPanel(_hint);
+    }
+
+    /// Opens the CEO panel on one of its tabs (from anywhere in the game).
+    public static void Open(string tab)
+    {
+        _tab = tab;
+        _armed = -1;
+        OpenPanel(_window != null && !_window.WasCollected ? _window : null);
+    }
+
+    public static bool PanelOpen => _modal != null && !_modal.WasCollected;
+
+    public static int Confidence => _confidence;
+
+    public static bool Employed => !_unemployed;
+
+    /// The board reacts at once to something the CEO did; it shows in the last review.
+    public static void Nudge(int delta, string text)
+    {
+        _confidence = Math.Clamp(_confidence + delta, 0, 100);
+        _lastReasons.Insert(0, $"{(delta > 0 ? "<color=#4CD964>+" : "<color=#FF5A4F>")}{delta}</color>  {text}");
+        Plugin.Log.LogInfo($"[CeoCareer] {delta:+0;-0} {text} -> {_confidence}%");
+    }
+
     static FinancesWindow? _window;
     static Button? _button;
     static TMP_Text? _label;
@@ -430,9 +508,9 @@ public static class CeoCareer
     static string Caption()
     {
         var pt = Pt;
-        if (_unemployed) return pt ? "<color=#FF5A4F>DIRETORIA · DEMITIDO</color>" : "<color=#FF5A4F>BOARD · DISMISSED</color>";
+        if (_unemployed) return pt ? "<color=#FF5A4F>CEO · DEMITIDO</color>" : "<color=#FF5A4F>CEO · DISMISSED</color>";
         var offers = _offers.Count > 0 ? (pt ? " · PROPOSTA" : " · OFFER") : "";
-        return $"{(pt ? "DIRETORIA" : "BOARD")} · <color={Hex(_confidence)}>{_confidence}%</color>{offers}";
+        return $"CEO · <color={Hex(_confidence)}>{_confidence}%</color>{offers}";
     }
 
     static Component? _hint;
@@ -474,9 +552,24 @@ public static class CeoCareer
             }
             else
             {
-                Modal.Label(p, style, pt ? $"DIRETORIA · {team.Name.ToUpperInvariant()}" : $"BOARD · {team.Name.ToUpperInvariant()}", 34, UnityEngine.Color.white, TextAlignmentOptions.Left, new Vector2(-20f, 330f), new Vector2(1000f, 48f), true);
-                Board(p, style, team, pt);
-                if (_offers.Count > 0) Offers(p, style, -150f, pt);
+                Modal.Label(p, style, $"CEO · {team.Name.ToUpperInvariant()}", 34, UnityEngine.Color.white, TextAlignmentOptions.Left, new Vector2(-20f, 330f), new Vector2(1000f, 48f), true);
+                var tabs = new List<(string Id, string Title)> { ("board", pt ? "DIRETORIA" : "BOARD") };
+                tabs.AddRange(_tabs.Select(t => (t.Id, t.Title(pt))));
+                if (tabs.All(t => t.Id != _tab)) _tab = "board";
+                for (var i = 0; i < tabs.Count; i++)
+                {
+                    var id = tabs[i].Id;
+                    Modal.Button(p, $"Tab{i}", style, tabs[i].Title, 18, id == _tab ? Modal.Accent * new UnityEngine.Color(0.55f, 0.55f, 0.55f, 1f) : Modal.OffButton,
+                        new Vector2(-440f + i * 210f, 280f), new Vector2(200f, 40f), () => { _tab = id; _armed = -1; OpenPanel(_hint); });
+                }
+                var body = UiKit.Rect(p, "Body", Modal.Mid, Modal.Mid, Modal.Mid, new Vector2(0f, -45f), Vector2.zero);
+                if (_tab == "board")
+                {
+                    Board(body, style, team, pt);
+                    if (_offers.Count > 0) Offers(body, style, -135f, pt);
+                }
+                else
+                    _tabs.First(t => t.Id == _tab).Draw(body, style, pt);
             }
             Modal.Button(p, "Close", style, pt ? "FECHAR" : "CLOSE", 18, Modal.OffButton, new Vector2(465f, 332f), new Vector2(110f, 40f), ClosePanel);
 
@@ -506,9 +599,9 @@ public static class CeoCareer
         var title = _lastReasons.Count == 0
             ? (pt ? "A primeira avaliação será no dia 1º do mês que vem." : "The first review is on the 1st of next month.")
             : (pt ? $"<b>Última avaliação ({_reviewed}):</b>" : $"<b>Last review ({_reviewed}):</b>");
-        var lines = _offers.Count > 0 ? _lastReasons.Take(3) : _lastReasons.Take(6);
+        var lines = _offers.Count > 0 ? _lastReasons.Take(2) : _lastReasons.Take(6);
         Modal.Label(p, style, title + "\n" + string.Join("\n", lines), 19, UnityEngine.Color.white, TextAlignmentOptions.TopLeft,
-            new Vector2(0f, _offers.Count > 0 ? 50f : 20f), new Vector2(1000f, _offers.Count > 0 ? 130f : 220f), false, wrap: true, spacing: 10f);
+            new Vector2(0f, _offers.Count > 0 ? 70f : 20f), new Vector2(1000f, _offers.Count > 0 ? 70f : 220f), false, wrap: true, spacing: 10f);
 
         if (_offers.Count == 0)
             Modal.Label(p, style, pt
@@ -605,10 +698,13 @@ public static class CeoCareer
                     });
             if (o["history"] is JsonArray hist)
                 foreach (var x in hist.OfType<JsonObject>())
-                    _history.Add(new Stint(x["team"]?.GetValue<string>() ?? "", x["name"]?.GetValue<string>() ?? "",
+                {
+                    var stint = new Stint(x["team"]?.GetValue<string>() ?? "", x["name"]?.GetValue<string>() ?? "",
                         DateTime.TryParse(x["from"]?.GetValue<string>(), out var f) ? f : default,
                         DateTime.TryParse(x["to"]?.GetValue<string>(), out var t) ? t : default,
-                        x["how"]?.GetValue<string>() ?? ""));
+                        x["how"]?.GetValue<string>() ?? "");
+                    if (!_history.Contains(stint)) _history.Add(stint); // an early test build could write a stint twice
+                }
         }
 
         public JsonNode? Save() => new JsonObject

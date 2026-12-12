@@ -77,7 +77,7 @@ public class EraIndicatorBehaviour : MonoBehaviour
         if (style == null) return;
         // The top bar between the screen title and the date is empty on the dashboard.
         var panel = UiKit.Image(topBar, PanelName, new Color(1f, 1f, 1f, 0.04f),
-            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(90f, 0f), new Vector2(880f, 70f));
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-110f, 0f), new Vector2(640f, 70f)); // left of the CEO badge
         panel.raycastTarget = false;
         UiKit.Image(panel.transform, "Accent", Gold, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(5f, 0f)).raycastTarget = false;
 

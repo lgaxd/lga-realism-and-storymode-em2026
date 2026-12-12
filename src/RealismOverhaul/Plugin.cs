@@ -82,6 +82,8 @@ public class Plugin : BasePlugin
             Features.BankLoans.Apply(harmony);
         if (Flags.CeoCareer.Value)
             Features.CeoCareer.Apply(harmony);
+        if (Flags.Lifestyle.Value && Flags.CeoCareer.Value)
+            Features.Lifestyle.Apply(harmony);
 
         if (Flags.ExportDefaultDatabase.Value)
             Infrastructure.EmdbExport.Run();

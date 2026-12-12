@@ -30,6 +30,9 @@
     <Reference Include="$(GameDir)\BepInEx\interop\UnityEngine.UIModule.dll" Private="false" />
     <Reference Include="$(GameDir)\BepInEx\interop\UnityEngine.TextCoreFontEngineModule.dll" Private="false" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Data\LifeEvents\*.json" />
+  </ItemGroup>
   <Target Name="Deploy" AfterTargets="Build" Condition="'$(Deploy)' == 'true'">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GameDir)\BepInEx\plugins\RealismOverhaul" />
     <Copy SourceFiles="..\..\data\story\eras.json;..\..\data\story\game_updates.json" DestinationFolder="$(GameDir)\BepInEx\plugins\RealismOverhaul\data" />

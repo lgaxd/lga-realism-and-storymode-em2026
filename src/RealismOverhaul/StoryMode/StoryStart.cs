@@ -67,21 +67,23 @@ public static class StoryStart
                 return;
             }
             var pt = UiKit.IsPortuguese();
+            // The Database screen is the left column only (about 500 px wide): the panel fits inside it.
             var panel = UiKit.Image(__instance.transform, "RealismOverhaul.StoryMode", new Color(0f, 0f, 0f, 0.55f),
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(760f, 132f));
-            UiKit.Text(panel.transform, "Title", style, pt ? "MODO HISTÓRIA" : "STORY MODE", 26f, new Color(1f, 0.78f, 0.2f),
-                TextAlignmentOptions.Left, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -12f), new Vector2(400f, 34f));
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(460f, 142f));
+            UiKit.Text(panel.transform, "Title", style, pt ? "MODO HISTÓRIA" : "STORY MODE", 22f, new Color(1f, 0.78f, 0.2f),
+                TextAlignmentOptions.Left, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -10f), new Vector2(210f, 34f));
             var status = UiKit.Text(panel.transform, "Status", style,
                 packs.Count == 0 ? (pt ? "Nenhuma data de início instalada (tools/storydata/snapshot.py --install)." : "No start dates installed (tools/storydata/snapshot.py --install).")
                     : (pt ? "Escolha a data de início: o mundo daquele dia é carregado; depois crie a carreira." : "Pick a start date: that day's world is loaded; then start a new career."),
-                17f, new Color(1f, 1f, 1f, 0.75f), TextAlignmentOptions.Left,
-                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(20f, 12f), new Vector2(720f, 30f));
+                14f, new Color(1f, 1f, 1f, 0.75f), TextAlignmentOptions.TopLeft,
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(20f, 6f), new Vector2(420f, 40f));
+            status.enableWordWrapping = true;
             if (packs.Count == 0) return;
             var choice = 0;
             UiKit.Dropdown(template, panel.transform, "StartDate", packs.Select(Label).ToList(), 0,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -52f), new Vector2(380f, 40f), i => choice = i);
-            UiKit.TextButton(panel.transform, "Load", style, pt ? "CARREGAR MUNDO" : "LOAD WORLD", 20f,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(420f, -52f), new Vector2(300f, 40f),
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -50f), new Vector2(420f, 38f), i => choice = i);
+            UiKit.TextButton(panel.transform, "Load", style, pt ? "CARREGAR MUNDO" : "LOAD WORLD", 16f,
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(240f, -8f), new Vector2(200f, 34f),
                 () => Load(__instance, packs[choice], status));
         }
         catch (Exception e) { Plugin.Log.LogError($"[StoryStart] panel failed: {e}"); }
