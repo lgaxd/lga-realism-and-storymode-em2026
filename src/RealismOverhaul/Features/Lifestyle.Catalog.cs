@@ -232,7 +232,11 @@ public static partial class Lifestyle
         if (e.R != 0) _receivables.Add((Today.AddDays(60), Salaries(e.R), text));
         if (e.D > 0) _receivables.Add((Today.AddDays(1), -Salaries(e.D), text));
         foreach (var f in e.Set) _flags.Add(f);
-        foreach (var f in e.Clear) _flags.Remove(f);
+        foreach (var f in e.Clear)
+        {
+            _flags.Remove(f);
+            if (f.StartsWith("biz_")) _owned.RemoveAll(o => "biz_" + o.Id == f); // the event sold it
+        }
     }
 
     // ------------------------------------------------------------------ conditions
@@ -259,6 +263,7 @@ public static partial class Lifestyle
                 "squad" => team.MainSquad != null && team.MainSquad.Count >= 2,
                 "loan" => BankLoans.HasLoan,
                 "behind" => BankLoans.Behind,
+                "business" => _owned.Count > 0,
                 _ => _flags.Contains(word),
             };
             return value != not;

@@ -56,6 +56,7 @@ public static partial class Lifestyle
         MatchPower.Register("Lifestyle", Contribute);
         harmony.PatchAll(typeof(Lifestyle));
         CeoCareer.AddTab(new CeoCareer.Tab("life", pt => pt ? "VIDA PESSOAL" : "PERSONAL LIFE", Draw));
+        CeoCareer.AddTab(new CeoCareer.Tab("biz", pt => pt ? "NEGÓCIOS" : "BUSINESSES", DrawBusinesses));
         _ = Catalog;
         StartHud();
         Plugin.Log.LogInfo("[Lifestyle] patches applied");
@@ -143,14 +144,15 @@ public static partial class Lifestyle
             Note(-_deferred, pt ? "Imposto atrasado, com multa" : "Late tax, with the fine");
             _deferred = 0;
         }
-        Ask(new Decision { Id = "month", A = Bills, B = salary, Date = today });
+        var business = BusinessMonth(today);
+        Ask(new Decision { Id = "month", A = Bills, B = salary, Text = _owned.Count > 0 ? business.ToString() : "", Date = today });
         Plugin.Log.LogInfo($"[Lifestyle] month: +{salary} salary, bills of {Bills} to decide; wallet {_wallet}");
     }
 
     static void Weekly(DataTeam team, DateTime today)
     {
         var before = _health;
-        Heal(HoursHealth[_hours] + LifeHealth[_life] + (_wallet < 0 ? -3 : 0));
+        Heal(HoursHealth[_hours] + LifeHealth[_life] + BusinessHealth + (_wallet < 0 ? -3 : 0));
         ApplyAttributes();
         if (_health >= 60) _lowestTold = 100;
         var pt = Pt;
@@ -305,7 +307,7 @@ public static partial class Lifestyle
         Modal.Label(p, style, $"{_health}%", 46, hc, TextAlignmentOptions.Left, new Vector2(260f, 248f), new Vector2(480f, 60f), true);
         UiKit.Image(p, "HealthBar", Modal.CardColor, Modal.Mid, Modal.Mid, Modal.Mid, new Vector2(260f, 222f), new Vector2(480f, 12f));
         UiKit.Image(p, "HealthFill", hc, Modal.Mid, Modal.Mid, new Vector2(0f, 0.5f), new Vector2(20f, 222f), new Vector2(4.8f * _health, 12f));
-        var weekly = HoursHealth[_hours] + LifeHealth[_life] + (_wallet < 0 ? -3 : 0);
+        var weekly = HoursHealth[_hours] + LifeHealth[_life] + BusinessHealth + (_wallet < 0 ? -3 : 0);
         Modal.Label(p, style, (pt ? $"Por semana: {(weekly >= 0 ? "+" : "")}{weekly}   ·   " : $"Per week: {(weekly >= 0 ? "+" : "")}{weekly}   ·   ") +
                 (AttributeFactor >= 1f ? (pt ? "atributos de CEO normais" : "CEO attributes at full")
                     : $"<color=#FF5A4F>{(pt ? "atributos de CEO" : "CEO attributes")} −{100 - AttributeFactor * 100:0}%</color>"),
@@ -424,12 +426,14 @@ public static partial class Lifestyle
             _decisions.Clear();
             _recent.Clear();
             _flags.Clear();
+            _owned.Clear();
             _lastKinds.Clear();
             _seen.Clear();
             _armed = "";
             CloseDecision();
             if (data is not JsonObject o) return;
             LoadFlags(o);
+            LoadBusinesses(o);
             _started = o["started"]?.GetValue<bool>() ?? false;
             _wallet = o["wallet"]?.GetValue<int>() ?? 0;
             _baseSalary = o["baseSalary"]?.GetValue<int>() ?? 0;
@@ -499,6 +503,7 @@ public static partial class Lifestyle
                 }).ToArray()),
                 ["seen"] = new JsonArray(_seen.Select(x => (JsonNode)x).ToArray()),
                 ["flags"] = SaveFlags(),
+                ["businesses"] = SaveBusinesses(),
             };
         }
     }

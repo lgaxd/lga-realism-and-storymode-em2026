@@ -85,6 +85,14 @@ public static partial class Lifestyle
         return then?.Invoke();
     };
 
+    /// ", e os seus negócios renderam +$1,200" on the month's decision, when the CEO owns any.
+    static string BizLine(Decision d, bool pt)
+    {
+        if (!int.TryParse(d.Text, out var v)) return "";
+        var money = $"<color={(v >= 0 ? "#4CD964" : "#FF5A4F")}>{(v >= 0 ? "+" : "−")}{Money(Math.Abs(v))}</color>";
+        return pt ? $" e os seus negócios {(v >= 0 ? "renderam" : "deram")} {money}" : $" and your businesses {(v >= 0 ? "made" : "lost")} {money}";
+    }
+
     static string MonthName(DateTime d, bool pt)
     {
         string[] ptm = { "janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro" };
@@ -101,8 +109,8 @@ public static partial class Lifestyle
             {
                 int tight = (int)(a * 0.65), spoil = (int)(a * 1.5);
                 return new Def(pt ? "CONTAS DO MÊS" : "MONTHLY BILLS", pt ? $"As contas de {MonthName(d.Date, pt)}" : $"{MonthName(d.Date, pt)}'s bills",
-                    pt ? $"Entrou o seu salário ({Money(b)}). As contas de casa, no padrão {LifeName(_life, pt)}, somam {Money(a)}. Seu dinheiro pessoal agora: {Money(_wallet)}."
-                       : $"Your salary is in ({Money(b)}). The household bills, living {LifeName(_life, pt)}, come to {Money(a)}. Your personal money now: {Money(_wallet)}.",
+                    pt ? $"Entrou o seu salário ({Money(b)}){BizLine(d, pt)}. As contas de casa, no padrão {LifeName(_life, pt)}, somam {Money(a)}. Seu dinheiro pessoal agora: {Money(_wallet)}."
+                       : $"Your salary is in ({Money(b)}){BizLine(d, pt)}. The household bills, living {LifeName(_life, pt)}, come to {Money(a)}. Your personal money now: {Money(_wallet)}.",
                     new()
                     {
                         new(pt ? "Pagar as contas como sempre" : "Pay the bills as usual", Fx(pt, wallet: -a), Do(pt ? "Contas do mês" : "Monthly bills", wallet: -a)),

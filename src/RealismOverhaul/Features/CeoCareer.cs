@@ -34,6 +34,10 @@ public static class CeoCareer
 
     sealed record Stint(string Team, string Name, DateTime From, DateTime To, string How);
 
+    /// The same club, the same months, the same ending: one stint, even if the days differ.
+    static bool SameStint(Stint a, Stint b) =>
+        a.Name == b.Name && a.How == b.How && a.From.ToString("yyyy-MM") == b.From.ToString("yyyy-MM") && a.To.ToString("yyyy-MM") == b.To.ToString("yyyy-MM");
+
     static int _confidence = StartConfidence, _target, _lowestTold = 100;
     static bool _toldHigh, _unemployed;
     static DateTime _hired;
@@ -365,7 +369,7 @@ public static class CeoCareer
         try { DataFinances.Academy?.ZeroAllBaskets(); } catch { }
 
         var stint = new Stint(old.Id, old.Name, _hired, today, resigned ? "left" : "fired");
-        if (!_history.Contains(stint)) _history.Add(stint);
+        if (!_history.Any(h => SameStint(h, stint))) _history.Add(stint);
         StartJob(to, today);
         SyncSponsors(to);
         Mail(to, pt ? $"Bem-vindo ao {to.Name}" : $"Welcome to {to.Name}",
@@ -703,7 +707,7 @@ public static class CeoCareer
                         DateTime.TryParse(x["from"]?.GetValue<string>(), out var f) ? f : default,
                         DateTime.TryParse(x["to"]?.GetValue<string>(), out var t) ? t : default,
                         x["how"]?.GetValue<string>() ?? "");
-                    if (!_history.Contains(stint)) _history.Add(stint); // an early test build could write a stint twice
+                    if (!_history.Any(h => SameStint(h, stint))) _history.Add(stint); // an early test build could write a stint twice
                 }
         }
 
