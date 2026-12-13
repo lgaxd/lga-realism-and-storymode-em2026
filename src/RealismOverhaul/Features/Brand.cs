@@ -9,7 +9,7 @@ namespace RealismOverhaul.Features;
 /// Brand: what the game's PR (popularity) is worth, and the club's fans.
 ///
 /// Club PR is the average PR of the five starters. It sets the club's Pay Band, which multiplies
-/// what every sponsor pays (and the range the sponsor screen shows), and it is what a sponsor
+/// what every sponsor pays (the BRAND & FANS tab shows it), and it is what a sponsor
 /// weighs when deciding whether to sign.
 ///
 /// Fans are counted for the manager's club: they drift towards what the club's PR, world ranking
@@ -27,6 +27,7 @@ public static class Brand
     static long _monthStartFans;
     static int _lastMerch;
     static double _lastChange;
+    static DateTime _boardRead;
     static readonly HashSet<string> _seenTournaments = new();
     static bool _bypass;
 
@@ -71,26 +72,11 @@ public static class Brand
 
     static double PayFactor => GlobalValues.DataTeam is { } t ? BandOf(ClubPr(t)).Pay : 1;
 
-    static Il2CppSystem.ValueTuple<int, int> TypeCheck(SponsorsEventEngine e) => e.CalculateRangeIncome(Tier.B); // the patch's __result type
-
     [HarmonyPatch(typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.CalculateIncome)), HarmonyPostfix]
     static void IncomePostfix(ref int __result)
     {
         try { if (!_bypass) __result = (int)Math.Round(__result * PayFactor); }
         catch (Exception e) { Plugin.Log.LogWarning($"[Brand] income: {e.Message}"); }
-    }
-
-    [HarmonyPatch(typeof(SponsorsEventEngine), nameof(SponsorsEventEngine.CalculateRangeIncome)), HarmonyPostfix]
-    static void RangePostfix(ref Il2CppSystem.ValueTuple<int, int> __result)
-    {
-        try
-        {
-            if (_bypass) return;
-            var f = PayFactor;
-            if (Math.Abs(f - 1) < 0.001) return;
-            __result = new Il2CppSystem.ValueTuple<int, int>((int)Math.Round(__result.Item1 * f), (int)Math.Round(__result.Item2 * f));
-        }
-        catch (Exception e) { Plugin.Log.LogWarning($"[Brand] range: {e.Message}"); }
     }
 
     /// A sponsor reads the club's PR as it is now: the five on the server, not the PR the club had once.
@@ -187,25 +173,35 @@ public static class Brand
         _lastMerch = merch;
 
         _lastChange = _monthStartFans > 0 ? (double)(_fans - _monthStartFans) / _monthStartFans : 0;
-        if (Plugin.Flags.CeoCareer.Value)
+        if (Plugin.Flags.CeoCareer.Value && (Today - _boardRead).Days >= 85 && Math.Abs(_lastChange) >= 0.08)
         {
+            _boardRead = Today;
             if (_lastChange >= 0.08) CeoCareer.Nudge(1, pt ? $"A torcida cresceu {_lastChange:P0} no mês" : $"The fan base grew {_lastChange:P0} this month");
             else if (_lastChange <= -0.08) CeoCareer.Nudge(-1, pt ? $"O clube perdeu {-_lastChange:P0} dos fãs no mês" : $"The club lost {-_lastChange:P0} of its fans this month");
         }
         Plugin.Log.LogInfo($"[Brand] month: {_fans} fans ({_lastChange:+0.0%;-0.0%}), expected {expected}, merch {merch}, band {BandOf(ClubPr(team)).Name}");
     }
 
-    /// A month of store and stream money: a tier-B sponsor's middle pay for every 400,000 fans.
+    /// A month of store and stream money: a tier-B sponsor's pay for every 400,000 fans. (The
+    /// game's income range per tier comes back from Il2CppInterop as garbage, a (int, int) tuple,
+    /// so the pay is sampled from a real tier-B sponsor instead.)
     static int Merch()
     {
         var engine = SponsorsEventEngine.Instance;
-        if (engine == null || _fans <= 0) return 0;
-        Il2CppSystem.ValueTuple<int, int> range;
+        var list = DataSponsors.List;
+        if (engine == null || list == null || _fans <= 0) return 0;
+        DataSponsor? b = null;
+        var n = list.Cast<Il2CppSystem.Collections.Generic.IReadOnlyCollection<DataSponsor>>().Count;
+        for (var i = 0; i < n && b == null; i++)
+            if (list[i] is { } s && s.Tier == Tier.B) b = s;
+        if (b == null) return 0;
+        double sum = 0;
         _bypass = true;
-        try { range = engine.CalculateRangeIncome(Tier.B); }
+        try { for (var k = 0; k < 5; k++) sum += engine.CalculateIncome(b); }
         finally { _bypass = false; }
-        var mid = (range.Item1 + range.Item2) / 2.0;
-        return (int)Math.Round(mid * _fans / 400_000.0);
+        var pay = sum / 5;
+        if (pay <= 0 || pay > 1e9) return 0;
+        return (int)Math.Min(int.MaxValue, Math.Round(pay * _fans / 400_000.0));
     }
 
     // ------------------------------------------------------------------ results move PR and fans
@@ -297,21 +293,21 @@ public static class Brand
         var effects = pt
             ? new[]
             {
-                Line($"Patrocínios: cada pagamento ×{band.Pay:0.00} (faixa {band.Name}); a tela de patrocinadores já mostra a faixa ajustada."),
+                Line($"Patrocínios: cada pagamento ×{band.Pay:0.00} (faixa {band.Name}); a tela de patrocinadores mostra o valor-base, antes da faixa."),
                 Line("Na hora de assinar, o patrocinador olha o PR dos titulares de hoje."),
                 Line($"Loja e streams: uma renda por mês que cresce com os fãs ({BankLoansMoney(_lastMerch)} no último mês)."),
                 Line($"Contratações: jogadores querem jogar num clube grande (vontade de assinar ×{FanFactor:0.00})."),
-                Line("A diretoria lê os números: torcida crescendo 8%+ no mês dá confiança; caindo 8%+, tira."),
+                Line("A diretoria lê os números a cada três meses: torcida crescendo 8%+ no mês dá confiança; caindo 8%+, tira."),
                 Line("Os fãs vêm com o PR, o ranking e os títulos; vão embora com eliminações precoces e escândalos (Fraud Watch)."),
                 Line("Campeões ganham PR (mais num Major); titulares de um clube com Fraud Watch 70+ perdem PR todo mês."),
             }
             : new[]
             {
-                Line($"Sponsors: every payment ×{band.Pay:0.00} (band {band.Name}); the sponsor screen already shows the adjusted range."),
+                Line($"Sponsors: every payment ×{band.Pay:0.00} (band {band.Name}); the sponsor screen shows the base amount, before the band."),
                 Line("When signing, a sponsor looks at the starters' PR today."),
                 Line($"Store and streams: a monthly income that grows with the fans ({BankLoansMoney(_lastMerch)} last month)."),
                 Line($"Signings: players want to play for a big club (willingness ×{FanFactor:0.00})."),
-                Line("The board reads the numbers: fans up 8%+ in a month earns confidence; down 8%+, costs it."),
+                Line("The board reads the numbers every three months: fans up 8%+ in a month earns confidence; down 8%+, costs it."),
                 Line("Fans come with PR, ranking and titles; they leave with early exits and scandals (Fraud Watch)."),
                 Line("Champions gain PR (more at a Major); the starters of a club at Fraud Watch 70+ lose PR every month."),
             };
@@ -338,7 +334,9 @@ public static class Brand
             _lastMerch = 0;
             _lastChange = 0;
             _seenTournaments.Clear();
+            _boardRead = default;
             if (data is not JsonObject o) return;
+            if (DateTime.TryParse(o["boardRead"]?.GetValue<string>(), out var br)) _boardRead = br;
             _fans = o["fans"]?.GetValue<long>() ?? 0;
             _monthStartFans = o["monthStart"]?.GetValue<long>() ?? _fans;
             _fansTeam = o["team"]?.GetValue<string>() ?? "";
@@ -352,7 +350,7 @@ public static class Brand
         public JsonNode? Save() => new JsonObject
         {
             ["fans"] = _fans, ["monthStart"] = _monthStartFans, ["team"] = _fansTeam, ["month"] = _month,
-            ["merch"] = _lastMerch, ["change"] = _lastChange,
+            ["merch"] = _lastMerch, ["change"] = _lastChange, ["boardRead"] = _boardRead.ToString("yyyy-MM-dd"),
             ["seen"] = new JsonArray(_seenTournaments.TakeLast(200).Select(s => (JsonNode)s).ToArray()),
         };
     }
