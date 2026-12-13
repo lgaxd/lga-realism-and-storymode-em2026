@@ -48,7 +48,7 @@ public static partial class Lifestyle
     sealed class Effect
     {
         public double W, O, R, D, S;
-        public int H, B, C, T, L, I, F;
+        public int H, B, C, T, L, I, F, M;
         public readonly List<string> Set = new(), Clear = new();
     }
 
@@ -187,6 +187,7 @@ public static partial class Lifestyle
                 case 'c': e.C += (int)v; break;
                 case 't': e.T += (int)v; break;
                 case 'l': e.L += (int)v; break;
+                case 'm': e.M += (int)v; break;
                 default: return null;
             }
         }
@@ -202,6 +203,7 @@ public static partial class Lifestyle
         if (e.R > 0) notes.Add(pt ? $"<color=#4CD964>+{Money(Salaries(e.R))} em 2 meses</color>" : $"<color=#4CD964>+{Money(Salaries(e.R))} in 2 months</color>");
         if (e.R < 0) notes.Add(pt ? $"<color=#FF5A4F>−{Money(Salaries(-e.R))} em 2 meses</color>" : $"<color=#FF5A4F>−{Money(Salaries(-e.R))} in 2 months</color>");
         if (e.D > 0) notes.Add(pt ? $"<color=#FF5A4F>−{Money(Salaries(e.D))} no dia 1º</color>" : $"<color=#FF5A4F>−{Money(Salaries(e.D))} on the 1st</color>");
+        if (e.M != 0) notes.Add(pt ? $"<color={(e.M > 0 ? "#4CD964" : "#FF5A4F")}>moral de {{player}} {e.M:+0;−0}%</color>" : $"<color={(e.M > 0 ? "#4CD964" : "#FF5A4F")}>{{player}}'s morale {e.M:+0;−0}%</color>");
         if (e.S > 0) notes.Add(pt ? $"<color=#4CD964>clube +{Money((int)Math.Round(e.S * ClubMonthly()))}/mês por 12 meses · Fraud Watch +5/mês</color>" : $"<color=#4CD964>club +{Money((int)Math.Round(e.S * ClubMonthly()))}/month for 12 months · Fraud Watch +5/month</color>");
         return Fx(pt, wallet: Salaries(e.W), health: e.H, board: e.B, org: Salaries(e.O), bills: e.C, team: e.T, integrity: e.I, fraud: e.F,
             note: notes.Count > 0 ? string.Join("   ·   ", notes) : null);
@@ -266,6 +268,7 @@ public static partial class Lifestyle
         {
             var not = c.StartsWith("!");
             var word = not ? c[1..] : c;
+            if (IsPlayerWord(word)) return true; // checked together, for one player, in Fits
             var value = word switch
             {
                 "squad" => team.MainSquad != null && team.MainSquad.Count >= 2,
@@ -307,7 +310,8 @@ public static partial class Lifestyle
         if (today.Year < e.From || today.Year > e.To) return false;
         if (_recent.TryGetValue("ev:" + e.Id, out var last) && (e.Repeat <= 0 || (today - last).Days < e.Repeat * 365)) return false;
         if (e.NeedsSquad && (team.MainSquad == null || team.MainSquad.Count < 2)) return false;
-        return e.Conditions.All(c => Holds(c, team, today));
+        if (!e.Conditions.All(c => Holds(c, team, today))) return false;
+        return !HasPlayerWords(e) || Candidates(e.Conditions, team).Count > 0;
     }
 
     static bool DrawCatalogEvent(DataTeam team, DateTime today)
@@ -345,18 +349,20 @@ public static partial class Lifestyle
         var parts = new List<string> { $"team={team.Name}" };
         if (e.NeedsSquad)
         {
-            var nicks = new List<string>();
+            var five = new List<string>();
             var squad = team.MainSquad;
             for (var i = 0; squad != null && i < squad.Count; i++)
-            {
-                var nick = DataPlayers.Get(squad[i])?.Nick;
-                if (!string.IsNullOrEmpty(nick)) nicks.Add(nick);
-            }
-            if (nicks.Count < 2) return null;
-            var a = nicks[_rng.Next(nicks.Count)];
-            nicks.Remove(a);
-            parts.Add($"player={a}");
-            parts.Add($"player2={nicks[_rng.Next(nicks.Count)]}");
+                if (!string.IsNullOrEmpty(DataPlayers.Get(squad[i])?.Nick)) five.Add(squad[i]);
+            if (five.Count < 2) return null;
+            // An event about a story, a debt or an old loyalty is about the player who has it.
+            var pool = HasPlayerWords(e) ? Candidates(e.Conditions, team) : five;
+            if (pool.Count == 0) return null;
+            var a = pool[_rng.Next(pool.Count)];
+            var others = five.Where(x => x != a).ToList();
+            var b = others[_rng.Next(others.Count)];
+            parts.Add($"player={DataPlayers.Get(a)!.Nick}");
+            parts.Add($"player2={DataPlayers.Get(b)!.Nick}");
+            parts.Add($"pid={a}");
         }
         if (e.NeedsRival)
         {
@@ -387,6 +393,15 @@ public static partial class Lifestyle
     }
 
     static readonly Regex MoneyRx = new(@"\{s:(-?\d+(?:\.\d+)?)\}", RegexOptions.Compiled);
+
+    static bool HasPlayerWords(LifeEvent e) => e.Conditions.Any(c => IsPlayerWord(c.TrimStart('!')));
+
+    static string Field(Decision d, string key)
+    {
+        foreach (var line in d.Text.Split('\n'))
+            if (line.StartsWith(key + "=")) return line[(key.Length + 1)..];
+        return "";
+    }
 
     static string Fill(string text, Decision d)
     {
@@ -433,17 +448,18 @@ public static partial class Lifestyle
         var options = e.Options.Select(o =>
         {
             var label = Fill(o.Label[lang], d);
-            return new Option(label, OptionText(o.Effects, pt), () =>
+            return new Option(label, Fill(OptionText(o.Effects, pt), d), () =>
             {
                 var branches = Branches(o.Effects, out var odds);
                 var lucky = branches.Length == 1 || _rng.NextDouble() < odds;
                 var effect = ParseEffect(lucky ? branches[0] : branches.Length > 1 ? branches[1] : "", out _)!;
                 ApplyEffect(effect, title);
+                if (effect.M != 0 && Field(d, "pid") is { Length: > 0 } pid) Morale(DataPlayers.Get(pid), effect.M);
                 var custom = o.Result != null ? Fill(o.Result[lang], d) : null;
                 if (custom != null && custom.Contains('|')) custom = lucky ? custom[..custom.IndexOf('|')] : custom[(custom.IndexOf('|') + 1)..];
                 if (branches.Length == 1) return string.IsNullOrWhiteSpace(custom) ? null : custom;
                 var head = !string.IsNullOrWhiteSpace(custom) ? custom : lucky ? (pt ? "Deu certo." : "It worked out.") : (pt ? "Não deu certo." : "It didn't work out.");
-                return $"{head}\n<size=18>{EffectText(effect, pt)}</size>";
+                return $"{head}\n<size=18>{Fill(EffectText(effect, pt), d)}</size>";
             });
         }).ToList();
         return new Def(KindName(e.Kicker, pt), title, Fill(e.Body[lang], d), options);

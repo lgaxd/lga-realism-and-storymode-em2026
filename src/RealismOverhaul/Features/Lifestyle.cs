@@ -58,6 +58,7 @@ public static partial class Lifestyle
         CeoCareer.AddTab(new CeoCareer.Tab("life", pt => pt ? "VIDA PESSOAL" : "PERSONAL LIFE", Draw));
         CeoCareer.AddTab(new CeoCareer.Tab("biz", pt => pt ? "NEGÓCIOS" : "BUSINESSES", DrawBusinesses));
         CeoCareer.AddTab(new CeoCareer.Tab("rep", pt => pt ? "REPUTAÇÃO" : "REPUTATION", DrawReputation));
+        CeoCareer.AddTab(new CeoCareer.Tab("players", pt => pt ? "JOGADORES" : "PLAYERS", DrawPlayers));
         _ = Catalog;
         StartHud();
         Plugin.Log.LogInfo("[Lifestyle] patches applied");
@@ -155,6 +156,7 @@ public static partial class Lifestyle
     {
         var before = _health;
         Heal(HoursHealth[_hours] + LifeHealth[_life] + BusinessHealth + (_wallet < 0 ? -3 : 0));
+        LoyaltyWeek(team, today);
         ApplyAttributes();
         if (_health >= 60) _lowestTold = 100;
         var pt = Pt;
@@ -432,6 +434,8 @@ public static partial class Lifestyle
             _owned.Clear();
             _integrity = 70; _fraud = 0; _fraudTold = 0;
             _deals.Clear();
+            _bonds.Clear();
+            _bondTeam = "";
             _lastKinds.Clear();
             _seen.Clear();
             _armed = "";
@@ -440,6 +444,7 @@ public static partial class Lifestyle
             LoadFlags(o);
             LoadBusinesses(o);
             LoadIntegrity(o);
+            LoadBonds(o);
             _started = o["started"]?.GetValue<bool>() ?? false;
             _wallet = o["wallet"]?.GetValue<int>() ?? 0;
             _baseSalary = o["baseSalary"]?.GetValue<int>() ?? 0;
@@ -512,6 +517,7 @@ public static partial class Lifestyle
                 ["businesses"] = SaveBusinesses(),
             };
             SaveIntegrity(o);
+            SaveBonds(o);
             return o;
         }
     }
