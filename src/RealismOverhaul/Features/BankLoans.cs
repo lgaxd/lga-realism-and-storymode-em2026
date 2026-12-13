@@ -330,7 +330,7 @@ public static class BankLoans
             loan.Left = Math.Max(loan.Left, 12);
             loan.Payment = PaymentOf(loan.Balance, loan.Rate, loan.Left);
         }
-        Mail(team, pt ? "Calote: o banco tomou o orçamento" : "Default: the bank seized our budget",
+        Notice(team, pt ? "Calote: o banco tomou o orçamento" : "Default: the bank seized our budget",
             pt
                 ? $"Três parcelas seguidas sem pagar. O banco tomou {Money(seized)} dos orçamentos de transferências e não alocado, e não nos empresta mais nada até {_frozenUntil:MM/yyyy}." +
                   (_loan != null ? $"\n\nAinda devemos {Money(loan.Balance)}, agora a {loan.Rate:P1} ao ano: {loan.Left} parcelas de {Money(loan.Payment)}." : "")
@@ -685,6 +685,13 @@ public static class BankLoans
     }
 
     static string Short(long v) => v >= 1_000_000 ? $"${v / 1_000_000.0:0.#}M" : v >= 1_000 ? $"${v / 1_000.0:0}K" : $"${v}";
+
+    /// An email that is also a headline.
+    static void Notice(DataTeam team, string subject, string body)
+    {
+        Mail(team, subject, body);
+        Headlines.Push(UiKit.IsPortuguese() ? "FINANÇAS" : "FINANCES", subject, body, bad: true);
+    }
 
     static void Mail(DataTeam team, string subject, string body)
     {

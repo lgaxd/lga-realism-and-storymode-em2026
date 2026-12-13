@@ -28,6 +28,7 @@ public class Plugin : BasePlugin
             Infrastructure.BackgroundThrottle.Start();
 
         var harmony = new Harmony(Guid);
+        Infrastructure.Headlines.Apply(harmony);
         if (Flags.OveragePlayer.Value)
             Features.OveragePlayer.Apply(harmony);
         if (Flags.TournamentRegistration.Value)
@@ -82,6 +83,10 @@ public class Plugin : BasePlugin
             Features.BankLoans.Apply(harmony);
         if (Flags.CeoCareer.Value)
             Features.CeoCareer.Apply(harmony);
+        if (Flags.Discipline.Value)
+            Features.Discipline.Apply(harmony);
+        if (Flags.Brand.Value)
+            Features.Brand.Apply(harmony);
         if (Flags.Lifestyle.Value && Flags.CeoCareer.Value)
             Features.Lifestyle.Apply(harmony);
 

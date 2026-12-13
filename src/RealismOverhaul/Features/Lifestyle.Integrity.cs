@@ -40,6 +40,28 @@ public static partial class Lifestyle
     internal static int Integrity => _integrity;
     internal static int FraudWatch => _fraud;
 
+    /// How exposed a player is to match-fixing: more at a club with a shady bookmaker, more with an old gambling debt.
+    internal static double FixingRisk(string playerId)
+    {
+        if (!_started) return 1;
+        var risk = 1.0;
+        var team = GlobalValues.DataTeam;
+        if (team != null && team.MainSquad != null && Squad(team).Contains(playerId))
+        {
+            if (_flags.Contains("shady_bet")) risk += 2;
+            if (_bonds.TryGetValue(playerId, out var b) && b.Story == "debt") risk += 2;
+        }
+        return risk;
+    }
+
+    /// Something at the club came to light (Features/Discipline.cs).
+    internal static void ClubScandal(int fraud, int board, string text)
+    {
+        if (!_started) return;
+        Suspicion(fraud);
+        if (board != 0) CeoCareer.Nudge(board, text);
+    }
+
     static void Integrity_(int delta) => _integrity = Math.Clamp(_integrity + delta, 0, 100);
 
     static void Suspicion(int delta) => _fraud = Math.Clamp(_fraud + delta, 0, 100);
@@ -79,14 +101,21 @@ public static partial class Lifestyle
         Suspicion(_integrity >= 80 ? -6 : _integrity >= 50 ? -4 : -2);
         if (_fraud >= 70) CeoCareer.Nudge(-2, pt ? "A imprensa fala em fraude no clube" : "The press talks of fraud at the club");
         if (_fraud >= 70 && _fraudTold < 70)
-            Mail(team, pt ? "O mercado está desconfiado" : "The market is suspicious",
+            Alarm(team, pt ? "O mercado está desconfiado" : "The market is suspicious",
                 pt ? $"Fraud Watch em {_fraud}%. Patrocinadores grandes recusam o clube, jogadores recusam propostas e a diretoria lê os jornais todo mês. Se passar de 85%, alguém vai abrir uma investigação."
                    : $"Fraud Watch at {_fraud}%. Big sponsors turn the club down, players turn down offers, and the board reads the papers every month. Past 85%, someone will open an investigation.");
         else if (_fraud >= 40 && _fraudTold < 40)
-            Mail(team, pt ? "Começam os rumores" : "The rumours are starting",
+            Alarm(team, pt ? "Começam os rumores" : "The rumours are starting",
                 pt ? $"Fraud Watch em {_fraud}%. Os patrocinadores grandes (A e S) já perguntam sobre o clube antes de assinar; a partir de 50%, jogadores também."
                    : $"Fraud Watch at {_fraud}%. The big sponsors (A and S) ask about the club before signing; from 50%, players too.");
         _fraudTold = _fraud >= 70 ? 70 : _fraud >= 40 ? Math.Max(_fraudTold, 40) : 0;
+    }
+
+    /// An email, and a headline: suspicion about the club is news.
+    static void Alarm(DataTeam team, string subject, string body)
+    {
+        Mail(team, subject, body);
+        Headlines.Push(Pt ? "ESCÂNDALO" : "SCANDAL", subject, body, bad: true);
     }
 
     /// A roll that stays the same for one thing in one month, so asking again doesn't change the answer.

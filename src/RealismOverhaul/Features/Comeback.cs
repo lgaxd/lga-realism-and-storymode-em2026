@@ -44,7 +44,7 @@ public static class Comeback
     public static bool IsEligible(DataPlayer? p, bool ignoreFlag = false)
     {
         // ignoreFlag: also count a player whose Retired flag is temporarily cleared by an offer check.
-        if (p == null) return false;
+        if (p == null || Discipline.Blocks(p.Id)) return false; // banned, on service or gone for good
         var retired = p.Retired || ignoreFlag && IsTemporarilyUnflagged(p);
         if (!retired) return false;
         if (YearsRetired(p) > Plugin.Flags.ComebackMaxYears.Value) return false;

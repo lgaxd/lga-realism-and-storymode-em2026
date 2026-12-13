@@ -97,7 +97,7 @@ public class CeoBadgeBehaviour : MonoBehaviour
         _accent!.color = Lifestyle.BadgeAccent;
 
         // A decision waiting comes on screen by itself (not over a match or the CEO panel).
-        if (pending && !Lifestyle.DecisionShown && !CeoCareer.PanelOpen && !GlobalValues.WatchingMatch)
+        if (pending && !Lifestyle.DecisionShown && !CeoCareer.PanelOpen && !GlobalValues.WatchingMatch && !Headlines.Showing && !Headlines.Waiting)
             Lifestyle.ShowPending();
     }
 

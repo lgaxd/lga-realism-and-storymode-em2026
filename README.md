@@ -1,41 +1,72 @@
 # Realism Overhaul & Story Mode for Esports Manager 2026
 
-Two mods for Esports Manager 2026:
+Two mods for Esports Manager 2026, in one plugin:
 
-- **Realism Overhaul** makes the base game play more like professional CS2.
-- **Story Mode** (planned) starts a career at a historical date, from the first CS tournaments in 2000 onward.
+- **Realism Overhaul** makes the base game play more like professional CS2, and gives the CEO a career and a life of their own.
+- **Story Mode** starts a career at a historical date, from the first CS tournaments in 2000 onward, and follows real history from there.
 
-> **Status: early development.** One feature works in-game so far. Expect breaking changes, and back up your saves.
+> **Status: active development.** Most features are verified in-game; the table says which are not yet. Expect breaking changes, and back up your saves.
 
 Not affiliated with or endorsed by the game's developer.
 
 ## Features
 
-### Realism Overhaul
+✅ verified in-game · 🧪 built, not yet verified in-game
+
+### Squad, matches and competition
 
 | Feature | Status |
 |---|---|
-| **Overage Player:** an Academy may hold one player older than 23 (sign, refuse, move down) | ✅ Works |
-| AI Academies sometimes keep one player who aged out (preferably their IGL) | ✅ Works |
-| Register for a tournament while playing another, when their dates do not overlap | ✅ Works |
-| Overlapping tournaments (at most 2, never 2 LANs), Double Match Days with fatigue | ✅ Works (verified) |
-| Academy matches stop the calendar like Main Roster matches (watch or simulate) | ✅ Works |
-| Retired players: 'Hire as coach' button, Comeback within 5 years (skills decay with time away) | ✅ Works |
-| Former-player coach as Emergency Sub (instead of a forfeit) | 🧪 Built, not yet verified |
-| Realistic Roles (Entry, Trader, Support, Lurker, AWPer, Anchor), selectable on the profile, with Role Balance in matches | ✅ Works |
-| CT Positions per map (by Role, or set on the map training screen) | ✅ Works |
-| Map Familiarity and CT/T Side Bias (Maps panel on the profile; saved in a sidecar file next to the save) | ✅ Works |
-| Coach Roster Suggestions when a player is in a Performance Slump | ✅ Works |
-| Subregions and Regional Tournaments | ✅ Works |
-| VRS invites based on Valve's published Regional Standings formula (Region quotas), viewable as a VRS mode of the statistics table with the next Major's projection | ✅ Works (history builds over 6 months) |
+| **Overage Player:** an Academy may hold one player older than 23 (sign, refuse, move down); AI Academies sometimes keep one who aged out | ✅ |
+| Register for a tournament while playing another; overlapping tournaments (at most 2, never 2 LANs), Double Match Days with fatigue | ✅ |
+| Academy matches stop the calendar like Main Roster matches (watch or simulate) | ✅ |
+| Retired players: 'Hire as coach' button, Comeback within 5 years (skills decay with time away) | ✅ |
+| Former-player coach as Emergency Sub (instead of a forfeit) | 🧪 |
+| Realistic Roles (Entry, Trader, Support, Lurker, AWPer, Anchor) with Role Balance in matches; CT Positions per map | ✅ |
+| Map Familiarity and CT/T Side Bias (Maps panel on the profile) | ✅ |
+| Coach Roster Suggestions when a player is in a Performance Slump | ✅ |
+| Subregions and Regional Tournaments | ✅ |
+| VRS invites from Valve's published Regional Standings formula, with a VRS view of the statistics table | ✅ |
+| Round Swing on scoreboards, match history and the player's career stats | ✅ |
+| Spoken languages (by %) drive Language Cohesion; players learn the language of a three-player core; AI clubs prefer players who speak their language | ✅ |
+| Player relationships: rare Duos and Rivals that grow over months together | ✅ |
+| Watched matches give Team Bond, a Coach Reading and a Video Review; simulated scrims; the IGL fills every map's playbook | ✅ |
+| A live esports crowd at LAN matches (CC0 recordings fetched by `tools/crowd/fetch_crowd.py`) | ✅ |
+| **Discipline:** rare bans (cheating, match-fixing, misconduct, doping), Permanent Leaves (injury, burnout, studies, family) and military service; never deaths | 🧪 |
 
-### Story Mode (planned)
+### The club and its money
 
-- Start at curated historical dates from 2000, with rosters and rankings accurate to that date.
-- Real tournament calendar up to the present, with participants decided by your save.
-- Game Updates (weapon changes, 1.6 → CS:GO → CS2) on their real dates, affecting players.
+| Feature | Status |
+|---|---|
+| Sponsor tiers ask for a club of their size (ranking, results), and say what they ask | ✅ |
+| Bank loans against the club's income, repaid on the 1st; missed installments and defaults have consequences | ✅ |
+| **Brand:** the starters' PR sets a Pay Band that multiplies sponsor income; the club's fans (from PR, ranking, results and the era) bring store and stream income, make players keener to sign and move the board; titles raise PR | 🧪 |
+| **Headlines:** big news (top-20 bans, game versions, map pool changes, scandals, a loan default) comes on screen in a window on its day, not only as an email | 🧪 |
 
-Terms are defined in [GLOSSARY.md](GLOSSARY.md); design decisions are in [docs/adr/](docs/adr/).
+### The CEO
+
+| Feature | Status |
+|---|---|
+| **CEO career:** the board reviews you every month and can fire you; other clubs can hire you | ✅ |
+| **Personal life:** the CEO's own wallet, salary, bills, health and working hours, a cut of prize money, and about 470 life events across the eras | ✅ |
+| **Businesses:** a LAN house, a peripherals brand, a gaming school and more, bought with the CEO's own money | ✅ |
+| **Reputation:** Integrity and Fraud Watch; shady sponsors of each era (bingo halls, skins gambling, crypto, offshore bookmakers...) and their collapses | 🧪 |
+| **Player loyalty:** every player has a backstory; dropping or selling an original, a veteran or one who took a pay cut costs integrity, and a mercenary CEO finds players less willing to sign | 🧪 |
+| **Press day:** what you promise sponsors before a big event is held against the result | 🧪 |
+
+### Story Mode
+
+| Feature | Status |
+|---|---|
+| Start at historical dates from 2000 (a Story Mode panel on the Database screen), with era-accurate teams, rosters, rankings, logos and photos | ✅ |
+| The real tournament calendar (every S/A/B/C event, with real prize money) until the present | ✅ |
+| Game Updates on their real dates: game versions (1.6 → CS:GO → CS2), map pools and reworks, balance patches that change what counts in a match | ✅ |
+| Real players debut on their real dates; the invented clans of 2000–2001 break up in 2002 | ✅ |
+| After the last year of history, invented events of the same kinds keep the career going | ✅ |
+
+Story Mode start packs are built locally with [tools/storydata/](tools/storydata/) (`snapshot.py --install`) from archived pages; the raw cache, logos and photos stay on your machine and are never committed.
+
+Terms are defined in [GLOSSARY.md](GLOSSARY.md); design decisions are in [docs/adr/](docs/adr/). Every feature has its own switch in the configuration file.
 
 ## Requirements
 
@@ -102,7 +133,7 @@ The game ships with no frame-rate cap and vSync off, and keeps running in the ba
 
 ## Configuration
 
-After the first launch with the mod, edit `BepInEx\config\lga.esportsmanager2026.realismoverhaul.cfg`. Every feature has its own on/off switch, plus tuning values such as `AiOverageRetentionChance`.
+After the first launch with the mod, edit `BepInEx\config\lga.esportsmanager2026.realismoverhaul.cfg`. Every feature has its own on/off switch, plus tuning values such as `AiOverageRetentionChance` and `DisciplineRate`. The `[Debug]` section has switches that trigger a feature once to try it (`CeoTestFiring`, `DisciplineTest`) and then turn themselves off.
 
 ## Developer tools
 

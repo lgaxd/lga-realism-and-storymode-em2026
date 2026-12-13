@@ -137,8 +137,19 @@ internal static class StoryHistory
             email = DataEmailBuilder.WithSubject(email, subject);
             email = DataEmailBuilder.WithBodyBeforeContent(email, body + Effects(e.Effects));
             DataEmails.Add(email);
+            Headlines.Push(Kicker(e.Effects), subject, body + Effects(e.Effects));
         }
         catch (Exception x) { Plugin.Log.LogWarning($"[StoryHistory] news '{e.Title}': {x.Message}"); }
+    }
+
+    static string Kicker(JsonObject fx)
+    {
+        var pt = Pt;
+        if (fx["version"] != null) return pt ? "NOVA VERSÃO DO JOGO" : "NEW GAME VERSION";
+        if (fx["map_pool"] != null || fx["map_rework"] != null) return pt ? "MAPAS" : "MAPS";
+        if (fx["weights"] != null) return pt ? "ATUALIZAÇÃO DO JOGO" : "GAME UPDATE";
+        if (fx["prize_scale"] != null) return pt ? "ECONOMIA" : "ECONOMY";
+        return pt ? "A CENA" : "THE SCENE";
     }
 
     /// What the event changes, in a line the player can act on.

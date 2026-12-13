@@ -560,11 +560,14 @@ public static class CeoCareer
                 var tabs = new List<(string Id, string Title)> { ("board", pt ? "DIRETORIA" : "BOARD") };
                 tabs.AddRange(_tabs.Select(t => (t.Id, t.Title(pt))));
                 if (tabs.All(t => t.Id != _tab)) _tab = "board";
+                // The tabs share the panel's width (1040 of its 1080), however many features add one.
+                var step = Math.Min(210f, 1040f / tabs.Count);
+                var font = step >= 200f ? 18 : step >= 170f ? 16 : 14;
                 for (var i = 0; i < tabs.Count; i++)
                 {
                     var id = tabs[i].Id;
-                    Modal.Button(p, $"Tab{i}", style, tabs[i].Title, 18, id == _tab ? Modal.Accent * new UnityEngine.Color(0.55f, 0.55f, 0.55f, 1f) : Modal.OffButton,
-                        new Vector2(-440f + i * 210f, 280f), new Vector2(200f, 40f), () => { _tab = id; _armed = -1; OpenPanel(_hint); });
+                    Modal.Button(p, $"Tab{i}", style, tabs[i].Title, font, id == _tab ? Modal.Accent * new UnityEngine.Color(0.55f, 0.55f, 0.55f, 1f) : Modal.OffButton,
+                        new Vector2(-520f + step * (i + 0.5f), 280f), new Vector2(step - 10f, 40f), () => { _tab = id; _armed = -1; OpenPanel(_hint); });
                 }
                 var body = UiKit.Rect(p, "Body", Modal.Mid, Modal.Mid, Modal.Mid, new Vector2(0f, -45f), Vector2.zero);
                 if (_tab == "board")

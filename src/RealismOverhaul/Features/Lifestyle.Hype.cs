@@ -109,6 +109,8 @@ public static partial class Lifestyle
             };
             var tail = pt ? $"\n\nDiretoria {Signed(board)} · Fraud Watch {Signed(fraud)}" : $"\n\nBoard {Signed(board)} · Fraud Watch {Signed(fraud)}";
             Mail(team, subject, body + tail);
+            if (p.Kind == PromiseTitle && result is Won or Groups)
+                Headlines.Push(pt ? "A CENA" : "THE SCENE", subject, body + tail, bad: result == Groups);
         }
     }
 

@@ -124,6 +124,18 @@ public class FeatureFlags(ConfigFile config)
     public ConfigEntry<bool> Lifestyle { get; } = config.Bind("Features", "Lifestyle", true,
         "The CEO's personal life (a tab in the CEO panel): a personal wallet with salary and lifestyle bills, an own-salary setting, a cut of prize money, and health that follows working hours and vacations and weighs on the CEO's attributes.");
 
+    public ConfigEntry<bool> Discipline { get; } = config.Bind("Features", "Discipline", true,
+        "Rare bans (cheating, match-fixing, misconduct, doping), Permanent Leaves (injury, burnout, studies, family) and military service take players out of professional play. Never deaths.");
+
+    public ConfigEntry<float> DisciplineRate { get; } = config.Bind("Tuning", "DisciplineRate", 1f,
+        new ConfigDescription("How often bans, leaves and military service happen (1 = a few of each a year worldwide, 0 = never).", new AcceptableValueRange<float>(0f, 5f)));
+
+    public ConfigEntry<bool> Brand { get; } = config.Bind("Features", "Brand", true,
+        "The starters' PR sets a Pay Band that multiplies sponsor income; the club has fans (from PR, ranking, results and the era) who bring store and stream income, make players keener to sign and move the board; titles raise players' PR.");
+
+    public ConfigEntry<bool> DisciplineTest { get; } = config.Bind("Debug", "DisciplineTest", false,
+        "Set to true to have one player of your main roster banned on the next day (to try Discipline); it switches itself back off.");
+
     public ConfigEntry<bool> CeoTestFiring { get; } = config.Bind("Debug", "CeoTestFiring", false,
         "Set to true to be fired on the next day (to try the job offers); it switches itself back off.");
 

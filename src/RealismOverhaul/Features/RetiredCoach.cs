@@ -31,7 +31,7 @@ public static class RetiredCoach
     /// Retired, and not already employed as staff somewhere.
     static bool CanBeHiredAsCoach(DataPlayer p)
     {
-        if (!(p.Retired || Comeback.IsTemporarilyUnflagged(p))) return false;
+        if (!(p.Retired || Comeback.IsTemporarilyUnflagged(p)) || !Discipline.MayCoach(p.Id)) return false;
         var staff = StaffRecordOf(p);
         return staff == null || string.IsNullOrEmpty(staff.TeamId);
     }
