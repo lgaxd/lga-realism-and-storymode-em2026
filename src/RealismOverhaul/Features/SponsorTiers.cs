@@ -37,7 +37,7 @@ public static class SponsorTiers
         Plugin.Log.LogInfo("[SponsorTiers] patches applied");
     }
 
-    static int Level(TournamentType t) => t switch
+    internal static int Level(TournamentType t) => t switch
     {
         TournamentType.Major => 4,
         TournamentType.T1 => 3,

@@ -104,6 +104,7 @@ public static partial class Lifestyle
     static Def? Define(Decision d, bool pt)
     {
         if (d.Id.StartsWith("ev:")) return DefineCatalog(d, pt);
+        if (d.Id.StartsWith("media:")) return DefineMedia(d, pt);
         int a = d.A, b = d.B;
         switch (d.Id)
         {

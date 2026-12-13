@@ -103,6 +103,7 @@ public static partial class Lifestyle
             var today = Today;
             if (!_started) Start(today);
             ScanPrizes(today);
+            HypeDay(team, today);
             var month = today.ToString("yyyy-MM");
             if (month != _billed)
             {
@@ -435,6 +436,7 @@ public static partial class Lifestyle
             _integrity = 70; _fraud = 0; _fraudTold = 0;
             _deals.Clear();
             _bonds.Clear();
+            _promises.Clear();
             _bondTeam = "";
             _lastKinds.Clear();
             _seen.Clear();
@@ -445,6 +447,7 @@ public static partial class Lifestyle
             LoadBusinesses(o);
             LoadIntegrity(o);
             LoadBonds(o);
+            LoadPromises(o);
             _started = o["started"]?.GetValue<bool>() ?? false;
             _wallet = o["wallet"]?.GetValue<int>() ?? 0;
             _baseSalary = o["baseSalary"]?.GetValue<int>() ?? 0;
@@ -518,6 +521,7 @@ public static partial class Lifestyle
             };
             SaveIntegrity(o);
             SaveBonds(o);
+            SavePromises(o);
             return o;
         }
     }
