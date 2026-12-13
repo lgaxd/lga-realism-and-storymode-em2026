@@ -47,8 +47,8 @@ public static partial class Lifestyle
 
     sealed class Effect
     {
-        public double W, O, R, D;
-        public int H, B, C, T, L;
+        public double W, O, R, D, S;
+        public int H, B, C, T, L, I, F;
         public readonly List<string> Set = new(), Clear = new();
     }
 
@@ -179,6 +179,9 @@ public static partial class Lifestyle
                 case 'o': e.O += v; break;
                 case 'r': e.R += v; break;
                 case 'd': e.D += v; break;
+                case 's': e.S += v; break;
+                case 'i': e.I += (int)v; break;
+                case 'f': e.F += (int)v; break;
                 case 'h': e.H += (int)v; break;
                 case 'b': e.B += (int)v; break;
                 case 'c': e.C += (int)v; break;
@@ -199,7 +202,8 @@ public static partial class Lifestyle
         if (e.R > 0) notes.Add(pt ? $"<color=#4CD964>+{Money(Salaries(e.R))} em 2 meses</color>" : $"<color=#4CD964>+{Money(Salaries(e.R))} in 2 months</color>");
         if (e.R < 0) notes.Add(pt ? $"<color=#FF5A4F>−{Money(Salaries(-e.R))} em 2 meses</color>" : $"<color=#FF5A4F>−{Money(Salaries(-e.R))} in 2 months</color>");
         if (e.D > 0) notes.Add(pt ? $"<color=#FF5A4F>−{Money(Salaries(e.D))} no dia 1º</color>" : $"<color=#FF5A4F>−{Money(Salaries(e.D))} on the 1st</color>");
-        return Fx(pt, wallet: Salaries(e.W), health: e.H, board: e.B, org: Salaries(e.O), bills: e.C, team: e.T,
+        if (e.S > 0) notes.Add(pt ? $"<color=#4CD964>clube +{Money((int)Math.Round(e.S * ClubMonthly()))}/mês por 12 meses · Fraud Watch +5/mês</color>" : $"<color=#4CD964>club +{Money((int)Math.Round(e.S * ClubMonthly()))}/month for 12 months · Fraud Watch +5/month</color>");
+        return Fx(pt, wallet: Salaries(e.W), health: e.H, board: e.B, org: Salaries(e.O), bills: e.C, team: e.T, integrity: e.I, fraud: e.F,
             note: notes.Count > 0 ? string.Join("   ·   ", notes) : null);
     }
 
@@ -231,18 +235,22 @@ public static partial class Lifestyle
         if (e.L != 0) _life = Math.Clamp(_life + e.L, 0, 2);
         if (e.R != 0) _receivables.Add((Today.AddDays(60), Salaries(e.R), text));
         if (e.D > 0) _receivables.Add((Today.AddDays(1), -Salaries(e.D), text));
+        if (e.I != 0) Integrity_(e.I);
+        if (e.F != 0) Suspicion(e.F);
+        if (e.S > 0) StartDeal(e.S, text, e.Set);
         foreach (var f in e.Set) _flags.Add(f);
         foreach (var f in e.Clear)
         {
             _flags.Remove(f);
             if (f.StartsWith("biz_")) _owned.RemoveAll(o => "biz_" + o.Id == f); // the event sold it
+            if (f.StartsWith("shady_")) EndDeals(f); // the era's collapse ends the money
         }
     }
 
     // ------------------------------------------------------------------ conditions
 
     static readonly Regex CondRx = new(@"^([a-z]+)(<=|>=|<|>|=)(-?\d+(?:\.\d+)?)$", RegexOptions.Compiled);
-    static readonly string[] CondKeys = { "h", "w", "life", "hours", "conf", "bills", "m", "sal" };
+    static readonly string[] CondKeys = { "h", "w", "life", "hours", "conf", "bills", "m", "sal", "int", "fw" };
 
     static bool ValidCondition(string c)
     {
@@ -277,6 +285,8 @@ public static partial class Lifestyle
             "conf" => CeoCareer.Confidence,
             "bills" => _billsExtra,
             "m" => today.Month,
+            "int" => _integrity,
+            "fw" => _fraud,
             _ => _salaryLevel,
         };
         var right = double.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture);

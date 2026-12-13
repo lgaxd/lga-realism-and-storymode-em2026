@@ -56,7 +56,7 @@ public static partial class Lifestyle
 
     // ------------------------------------------------------------------ the choices and what they do
 
-    static string Fx(bool pt, int wallet = 0, int health = 0, int board = 0, int org = 0, int bills = 0, int team = 0, string? note = null)
+    static string Fx(bool pt, int wallet = 0, int health = 0, int board = 0, int org = 0, int bills = 0, int team = 0, string? note = null, int integrity = 0, int fraud = 0)
     {
         var parts = new List<string>();
         static string Col(int v) => v >= 0 ? "#4CD964" : "#FF5A4F";
@@ -66,6 +66,8 @@ public static partial class Lifestyle
         if (org != 0) parts.Add($"<color={Col(org)}>{(pt ? "Caixa do clube" : "Club's money")} {(org > 0 ? "+" : "−")}{Money(Math.Abs(org))}</color>");
         if (bills != 0) parts.Add($"<color={Col(-bills)}>{(pt ? "Contas" : "Bills")} {bills:+0;−0}%/{(pt ? "mês" : "month")}</color>");
         if (team != 0) parts.Add($"<color={Col(team)}>{(pt ? "Time" : "Team")} {team:+0;−0}% {(pt ? "por 7 dias" : "for 7 days")}</color>");
+        if (integrity != 0) parts.Add($"<color={Col(integrity)}>{(pt ? "Integridade" : "Integrity")} {integrity:+0;−0}</color>");
+        if (fraud != 0) parts.Add($"<color={Col(-fraud)}>Fraud Watch {fraud:+0;−0}</color>");
         if (note != null) parts.Add($"<color=#AEB8CC>{note}</color>");
         return parts.Count == 0 ? (pt ? "<color=#AEB8CC>Nada muda</color>" : "<color=#AEB8CC>Nothing changes</color>") : string.Join("   ·   ", parts);
     }
@@ -124,20 +126,24 @@ public static partial class Lifestyle
             {
                 var options = new List<Option>();
                 double[] cuts = { 0, 0.05, 0.10, 0.20 };
-                int[] boards = { 1, -1, -3, -6 };
+                int[] boards = { 1, -1, -3, -6 }, honesty = { 1, 0, -2, -5 }, suspicion = { 0, 0, 2, 6 };
                 for (var i = 0; i < cuts.Length; i++)
                 {
                     var cut = (int)Math.Round(a * cuts[i]);
                     var board = boards[i];
+                    var integrity = honesty[i];
+                    var fraud = suspicion[i];
                     var text = i == 0 ? (pt ? $"Prêmio de {d.Text} reinvestido no clube" : $"Prize from {d.Text} reinvested in the club")
                         : (pt ? $"Bônus do CEO: {cuts[i]:P0} do prêmio de {d.Text}" : $"CEO bonus: {cuts[i]:P0} of the {d.Text} prize");
                     options.Add(new(i == 0 ? (pt ? "Deixar tudo no clube" : "Leave it all to the club") : (pt ? $"Levar {cuts[i]:P0}" : $"Take {cuts[i]:P0}"),
-                        Fx(pt, wallet: cut, board: board, org: -cut),
+                        Fx(pt, wallet: cut, board: board, org: -cut, integrity: integrity, fraud: fraud),
                         () =>
                         {
                             var taken = cut > 0 ? BankLoans.TakeFromOrg(cut, text, FinanceType.WAGE) : 0;
                             Note(taken, text);
                             CeoCareer.Nudge(board, text);
+                            Integrity_(integrity);
+                            Suspicion(fraud);
                             return null;
                         }));
                 }

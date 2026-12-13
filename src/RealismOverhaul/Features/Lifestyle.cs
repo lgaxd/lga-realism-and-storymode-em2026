@@ -57,6 +57,7 @@ public static partial class Lifestyle
         harmony.PatchAll(typeof(Lifestyle));
         CeoCareer.AddTab(new CeoCareer.Tab("life", pt => pt ? "VIDA PESSOAL" : "PERSONAL LIFE", Draw));
         CeoCareer.AddTab(new CeoCareer.Tab("biz", pt => pt ? "NEGÓCIOS" : "BUSINESSES", DrawBusinesses));
+        CeoCareer.AddTab(new CeoCareer.Tab("rep", pt => pt ? "REPUTAÇÃO" : "REPUTATION", DrawReputation));
         _ = Catalog;
         StartHud();
         Plugin.Log.LogInfo("[Lifestyle] patches applied");
@@ -145,6 +146,7 @@ public static partial class Lifestyle
             _deferred = 0;
         }
         var business = BusinessMonth(today);
+        IntegrityMonth(team);
         Ask(new Decision { Id = "month", A = Bills, B = salary, Text = _owned.Count > 0 ? business.ToString() : "", Date = today });
         Plugin.Log.LogInfo($"[Lifestyle] month: +{salary} salary, bills of {Bills} to decide; wallet {_wallet}");
     }
@@ -254,6 +256,7 @@ public static partial class Lifestyle
         var raised = level > _salaryLevel;
         _salaryLevel = level;
         _salaryChanged = Today;
+        Integrity_(raised ? -2 : 1);
         CeoCareer.Nudge(raised ? -4 : 2, raised
             ? (pt ? $"CEO aumentou o próprio salário para {Money(wage)}" : $"The CEO raised their own salary to {Money(wage)}")
             : (pt ? $"CEO reduziu o próprio salário para {Money(wage)}" : $"The CEO cut their own salary to {Money(wage)}"));
@@ -427,6 +430,8 @@ public static partial class Lifestyle
             _recent.Clear();
             _flags.Clear();
             _owned.Clear();
+            _integrity = 70; _fraud = 0; _fraudTold = 0;
+            _deals.Clear();
             _lastKinds.Clear();
             _seen.Clear();
             _armed = "";
@@ -434,6 +439,7 @@ public static partial class Lifestyle
             if (data is not JsonObject o) return;
             LoadFlags(o);
             LoadBusinesses(o);
+            LoadIntegrity(o);
             _started = o["started"]?.GetValue<bool>() ?? false;
             _wallet = o["wallet"]?.GetValue<int>() ?? 0;
             _baseSalary = o["baseSalary"]?.GetValue<int>() ?? 0;
@@ -481,7 +487,7 @@ public static partial class Lifestyle
             foreach (var (k, v) in _baseAttributes) attrs[k.ToString()] = v;
             var recent = new JsonObject();
             foreach (var (k, v) in _recent) recent[k] = v.ToString("yyyy-MM-dd");
-            return new JsonObject
+            var o = new JsonObject
             {
                 ["started"] = _started, ["wallet"] = _wallet, ["baseSalary"] = _baseSalary, ["salaryLevel"] = _salaryLevel,
                 ["life"] = _life, ["hours"] = _hours, ["health"] = _health, ["lowestTold"] = _lowestTold, ["billed"] = _billed,
@@ -505,6 +511,8 @@ public static partial class Lifestyle
                 ["flags"] = SaveFlags(),
                 ["businesses"] = SaveBusinesses(),
             };
+            SaveIntegrity(o);
+            return o;
         }
     }
 }

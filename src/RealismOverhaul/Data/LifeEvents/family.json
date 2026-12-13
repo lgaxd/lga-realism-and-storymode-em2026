@@ -5,7 +5,7 @@
    "b":["Sua mãe ligou: o médico pediu um tratamento que o plano não cobre. São {s:1.5}.","Your mother called: the doctor wants a treatment her insurance won't cover. It's {s:1.5}."],
    "o":[["Pagar tudo","Pay all of it","w-1.5 h+2"],
         ["Pagar metade; os irmãos pagam o resto","Pay half; your siblings pay the rest","w-0.75 h-3"],
-        ["Passar no cartão do clube","Put it on the club's card","o-1.5 b-5"]]},
+        ["Passar no cartão do clube","Put it on the club's card","i-6 f+5 o-1.5 b-5"]]},
   {"id":"father_retires","k":"family","rep":0,
    "t":["Seu pai se aposentou","Your father has retired"],
    "b":["Depois de 35 anos na mesma firma, seu pai se aposentou e não sabe o que fazer com o tempo. Ele quer passar uns dias com você, 'para ver como é esse negócio de videogame'.","After 35 years at the same firm, your father has retired and doesn't know what to do with his time. He wants to spend a few days with you, 'to see what this video game business is about'."],

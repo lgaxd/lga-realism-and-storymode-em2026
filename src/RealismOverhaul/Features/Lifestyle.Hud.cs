@@ -41,7 +41,9 @@ public static partial class Lifestyle
             return pt ? $"<color=#FFC83D><b>⚠ {_decisions.Count} DECISÃO(ÕES) PESSOAL(IS)</b></color>" : $"<color=#FFC83D><b>⚠ {_decisions.Count} PERSONAL DECISION(S)</b></color>";
         var hc = _health >= 60 ? "#4CD964" : _health >= 35 ? "#FFC83D" : "#FF5A4F";
         var bc = CeoCareer.Confidence >= 60 ? "#4CD964" : CeoCareer.Confidence >= 45 ? "#FFC83D" : "#FF5A4F";
-        return $"{(pt ? "Saúde" : "Health")} <color={hc}>{_health}%</color>   ·   {(pt ? "Diretoria" : "Board")} <color={bc}>{CeoCareer.Confidence}%</color>";
+        var line = $"{(pt ? "Saúde" : "Health")} <color={hc}>{_health}%</color>   ·   {(pt ? "Diretoria" : "Board")} <color={bc}>{CeoCareer.Confidence}%</color>";
+        if (_fraud >= 40) line += $"   ·   Fraud Watch <color={(_fraud >= 70 ? "#FF5A4F" : "#FFC83D")}>{_fraud}</color>";
+        return line;
     }
 
     internal static Color BadgeAccent => _decisions.Count > 0 ? Modal.Warn : _health >= 60 ? Modal.Good : _health >= 35 ? Modal.Warn : Modal.Bad;

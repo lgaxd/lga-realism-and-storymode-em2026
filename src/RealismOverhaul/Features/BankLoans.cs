@@ -65,7 +65,7 @@ public static class BankLoans
 
     // ------------------------------------------------------------------ what the bank offers
 
-    static int MonthlyIncome()
+    internal static int MonthlyIncome()
     {
         var since = Today.AddDays(-90);
         long sum = 0;
