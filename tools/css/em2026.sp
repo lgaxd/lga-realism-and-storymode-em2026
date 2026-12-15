@@ -99,6 +99,7 @@ int g_roundWinner[MAX_MAPS][MAX_MAP_ROUNDS], g_roundReason[MAX_MAPS][MAX_MAP_ROU
 #include "em2026_mapdata.sp"
 #include "em2026_tour.sp"
 #include "em2026_survey.sp"
+#include "em2026_bomb.sp"
 
 public void OnPluginStart()
 {
@@ -114,6 +115,7 @@ public void OnPluginStart()
 	DebugDraw_Init();
 	MapData_Init();
 	Survey_Init();
+	Bomb_Init();
 	Combat_Init();
 	Crowd_Init();
 }

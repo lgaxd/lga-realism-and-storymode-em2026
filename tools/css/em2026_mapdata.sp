@@ -266,6 +266,15 @@ int MapData_Position(int i, char[] name, int size, float spot[3], float look[3])
 	return md_posSide[i];
 }
 
+// The positions serving a site (Esports Manager 2026's "A-site" or "B-site"), in the file's order.
+int MapData_SiteSpots(int site, float[][] spots, int max)
+{
+	int n = 0;
+	for (int i = 0; i < md_posCount && n < max; i++)
+		if (InList(md_posEm[i], site == 0 ? "A-site" : "B-site")) { spots[n][0] = md_posOrigin[i][0]; spots[n][1] = md_posOrigin[i][1]; spots[n][2] = md_posOrigin[i][2]; n++; }
+	return n;
+}
+
 int PositionIndex(const char[] name)
 {
 	for (int i = 0; i < md_posCount; i++) if (StrEqual(md_posName[i], name, false)) return i;

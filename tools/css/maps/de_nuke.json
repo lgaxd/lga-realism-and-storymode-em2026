@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "map": "de_nuke",
+  "callouts": [
+  ],
+  "positions": [
+    {"name": "A site 1", "side": "ct", "callout": "CTSpawn", "em": ["A-site"], "roles": ["Anchor"], "stance": "stand",
+     "origin": [1450.0, -950.0, -415.0], "angles": [0.20, -126.00], "aim": [950.0, -1638.0, -354.0], "fallback": []},
+    {"name": "A site 2", "side": "ct", "callout": "CTSpawn", "em": ["A-site"], "roles": ["Support"], "stance": "stand",
+     "origin": [1340.0, -1397.0, -322.0], "angles": [11.82, -148.28], "aim": [950.0, -1638.0, -354.0], "fallback": []},
+    {"name": "AWP 1", "side": "ct", "callout": "Garage", "em": ["AWP"], "roles": ["AWPer"], "stance": "stand",
+     "origin": [1988.0, -1862.0, -416.0], "angles": [0.05, -173.41], "aim": [-75.0, -2100.0, -354.0], "fallback": []},
+    {"name": "AWP 2", "side": "ct", "callout": "CTSpawn", "em": ["AWP"], "roles": ["AWPer"], "stance": "stand",
+     "origin": [1988.0, -288.0, -353.0], "angles": [1.90, -126.46], "aim": [825.0, -1862.0, -354.0], "fallback": []},
+    {"name": "Mid 1", "side": "ct", "callout": "Garage", "em": ["Mid", "Arch/Mid", "Short", "Highway", "Popdog", "Connector"], "roles": [], "stance": "stand",
+     "origin": [1712.0, -1925.0, -416.0], "angles": [0.14, 175.27], "aim": [950.0, -1862.0, -354.0], "fallback": []},
+    {"name": "Mid 2", "side": "ct", "callout": "CTSpawn", "em": ["Mid", "Arch/Mid", "Short", "Highway", "Popdog", "Connector"], "roles": [], "stance": "stand",
+     "origin": [1225.0, -838.0, -416.0], "angles": [0.10, -105.03], "aim": [950.0, -1862.0, -354.0], "fallback": []}
+  ],
+  "lineups": [
+    {"name": "A entrance HE", "nade": "he", "side": "ct", "purpose": "A hold", "jump": false,
+     "origin": [662.0, -975.0, -766.2], "angles": [-38.00, -136.91], "land": [401.9, -1247.9, -458.3]},
+    {"name": "B entrance flash", "nade": "flash", "side": "ct", "purpose": "B hold", "jump": false,
+     "origin": [888.0, -862.0, -414.2], "angles": [-9.50, -142.89], "land": [323.2, -1304.9, -297.6]},
+    {"name": "A site flash", "nade": "flash", "side": "t", "purpose": "A execute", "jump": false,
+     "origin": [637.5, -1761.5, -414.6], "angles": [-1.50, 90.02], "land": [637.1, -948.7, -398.1]},
+    {"name": "A site HE", "nade": "he", "side": "t", "purpose": "A execute", "jump": false,
+     "origin": [1100.0, -1862.0, -414.2], "angles": [-9.50, 69.00], "land": [1455.1, -936.6, -415.3]},
+    {"name": "A entrance flash", "nade": "flash", "side": "ct", "purpose": "A hold", "jump": false,
+     "origin": [938.0, -508.4, -415.9], "angles": [-16.00, -127.94], "land": [324.6, -1301.8, -302.0]},
+    {"name": "A T entrance smoke", "nade": "smoke", "side": "ct", "purpose": "A hold", "jump": false,
+     "origin": [412.0, -338.0, -412.0], "angles": [-19.00, -94.50], "land": [332.6, -1284.1, -413.9]},
+    {"name": "B entrance HE", "nade": "he", "side": "ct", "purpose": "B hold", "jump": false,
+     "origin": [862.0, -975.0, -766.2], "angles": [-31.50, -149.96], "land": [386.0, -1249.7, -468.8]},
+    {"name": "A CT entrance smoke", "nade": "smoke", "side": "t", "purpose": "A execute", "jump": false,
+     "origin": [175.0, -2250.0, -414.2], "angles": [-69.00, 40.23], "land": [1063.8, -1578.2, -413.9]},
+    {"name": "B T entrance smoke", "nade": "smoke", "side": "ct", "purpose": "B hold", "jump": false,
+     "origin": [800.0, -538.0, -411.8], "angles": [-40.50, -121.97], "land": [327.1, -1277.3, -413.9]},
+    {"name": "A anchor smoke", "nade": "smoke", "side": "t", "purpose": "A execute", "jump": false,
+     "origin": [400.0, -1338.0, -414.2], "angles": [-58.50, 22.99], "land": [957.9, -1101.2, -413.9]}
+  ]
+}

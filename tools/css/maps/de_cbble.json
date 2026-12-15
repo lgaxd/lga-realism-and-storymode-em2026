@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "map": "de_cbble",
+  "callouts": [
+  ],
+  "positions": [
+    {"name": "A site 1", "side": "ct", "callout": "CTSpawn", "em": ["A-site"], "roles": ["Anchor"], "stance": "stand",
+     "origin": [-2062.0, -1162.0, 0.0], "angles": [-0.74, 177.75], "aim": [-2675.0, -1138.0, 72.0], "fallback": []},
+    {"name": "A site 2", "side": "ct", "callout": "CTSpawn", "em": ["A-site"], "roles": ["Support"], "stance": "stand",
+     "origin": [-2088.0, -1462.0, 0.0], "angles": [-0.68, 151.10], "aim": [-2675.0, -1138.0, 72.0], "fallback": []},
+    {"name": "A site 3", "side": "ct", "callout": "CTSpawn", "em": ["A-site"], "roles": ["Trader"], "stance": "stand",
+     "origin": [-2200.0, -1775.0, 0.0], "angles": [-0.57, 126.71], "aim": [-2675.0, -1138.0, 72.0], "fallback": []},
+    {"name": "AWP 1", "side": "ct", "callout": "CTSpawn", "em": ["AWP"], "roles": ["AWPer"], "stance": "stand",
+     "origin": [-1938.0, -1738.0, 0.0], "angles": [0.05, 132.87], "aim": [-3250.0, -325.0, 62.0], "fallback": []},
+    {"name": "AWP 2", "side": "ct", "callout": "Ramp", "em": ["AWP"], "roles": ["AWPer"], "stance": "stand",
+     "origin": [-2312.0, 38.0, -256.0], "angles": [-9.67, 93.38], "aim": [-2400.0, 1525.0, 62.0], "fallback": []},
+    {"name": "Mid 1", "side": "ct", "callout": "BombsiteB", "em": ["Mid", "Arch/Mid", "Short", "Highway", "Popdog", "Connector"], "roles": [], "stance": "stand",
+     "origin": [-588.0, -912.0, -128.0], "angles": [-12.50, 51.34], "aim": [-188.0, -412.0, 78.0], "fallback": []}
+  ],
+  "lineups": [
+    {"name": "B entrance flash", "nade": "flash", "side": "ct", "purpose": "B hold", "jump": false,
+     "origin": [-275.0, -762.0, -126.2], "angles": [-33.00, 96.12], "land": [-292.0, -120.2, 165.4]},
+    {"name": "A site HE", "nade": "he", "side": "t", "purpose": "A execute", "jump": false,
+     "origin": [-3038.0, -862.0, 15.6], "angles": [-12.50, -17.08], "land": [-2069.6, -1159.6, 58.6]},
+    {"name": "A site flash", "nade": "flash", "side": "t", "purpose": "A execute", "jump": false,
+     "origin": [-2788.0, -675.0, 12.0], "angles": [-18.00, -87.59], "land": [-2745.2, -1692.5, 160.5]},
+    {"name": "A CT entrance smoke", "nade": "smoke", "side": "t", "purpose": "A execute", "jump": false,
+     "origin": [-2888.0, -388.0, 6.0], "angles": [-3.00, -66.22], "land": [-2527.2, -1203.9, 2.0]}
+  ]
+}

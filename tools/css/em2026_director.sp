@@ -151,6 +151,7 @@ float g_duckUntil[MAXPLAYERS + 1];
 float g_sidestepUntil[MAXPLAYERS + 1], g_sidestepDir[MAXPLAYERS + 1];
 float g_holdLook[MAXPLAYERS + 1][3], g_bestRem[MAXPLAYERS + 1], g_progressAt[MAXPLAYERS + 1], g_nextOrder[MAXPLAYERS + 1];
 int g_plantTry[MAXPLAYERS + 1]; // the carrier's tries for a plant spot this round
+float g_plantStartAt[MAXPLAYERS + 1]; // when it started planting where it stands (0: not planting)
 // The areas each bot got stuck at this round: every route it takes goes round them.
 #define MAX_BLOCKED 6
 int g_blocked[MAXPLAYERS + 1][MAX_BLOCKED], g_blockedCount[MAXPLAYERS + 1];
@@ -163,6 +164,7 @@ int g_nade[MAXPLAYERS + 1], g_nadeStage[MAXPLAYERS + 1];
 float g_nadeTarget[MAXPLAYERS + 1][3], g_nadeTime[MAXPLAYERS + 1];
 // A throw from a recorded lineup: its spot, aim and jump; the order to go back to afterwards.
 int g_nadeLineup[MAXPLAYERS + 1], g_luUsed, g_savedIntent[MAXPLAYERS + 1];
+int g_luBad, g_luMiss[32]; // lineups that went off far from where they should, twice: not thrown again on this map
 bool g_ctUtility[2];
 // The order a bot sent to trade goes back to.
 int g_resumeIntent[MAXPLAYERS + 1];
@@ -211,6 +213,8 @@ void Director_MapStart()
 {
 	g_mapReady = false;
 	g_roundLive = false;
+	g_luBad = 0;
+	for (int i = 0; i < 32; i++) g_luMiss[i] = 0;
 	g_buy[0] = BUY_PISTOL; g_buy[1] = BUY_PISTOL;
 	g_lossStreak[0] = 0; g_lossStreak[1] = 0;
 	char map[64];
@@ -634,6 +638,7 @@ void ResetBot(int c)
 	g_nadeLineup[c] = -1;
 	g_resume[c] = false;
 	g_plantTry[c] = 0;
+	g_plantStartAt[c] = 0.0;
 	g_blockedCount[c] = 0;
 	g_wasEngaged[c] = false;
 	g_sidestepUntil[c] = 0.0;
@@ -678,7 +683,7 @@ char g_nadeClass[4][] = { "", "weapon_flashbang", "weapon_smokegrenade", "weapon
 void StartThrow(int c, int kind, const float target[3])
 {
 	// A lineup recorded for about that spot beats a throw by eye.
-	int lu = Lineup_Find(kind, GetClientTeam(c), target, 600.0, g_luUsed);
+	int lu = Lineup_Find(kind, GetClientTeam(c), target, 600.0, g_luUsed | g_luBad);
 	if (lu != -1 && StartLineup(c, lu)) return;
 	g_nadeLineup[c] = -1;
 	g_nade[c] = kind;
@@ -712,7 +717,7 @@ bool StartLineup(int c, int lu)
 	g_nadeTarget[c] = land;
 	Order(c, INTENT_WAIT_UTILITY, origin, land, false, 0.0);
 	g_nadeGiveUp[c] = g_deadline[c];
-	Telemetry_ScriptedThrow(c, kind, land);
+	Telemetry_ScriptedThrow(c, kind, land, lu);
 	Debug("%N goes to throw the lineup %d", c, lu);
 	return true;
 }
@@ -798,6 +803,33 @@ float SolveFrom(const float eye[3], int kind, const float target[3], float aim[3
 	return best;
 }
 
+// A lineup that went off far from its recorded landing (something in the way in a real round, a
+// teammate in front): twice, and it is not thrown again on this map.
+void Director_LineupMissed(int lu, float by)
+{
+	if (lu < 0 || lu >= 32) return;
+	if (++g_luMiss[lu] >= 2 && !(g_luBad & (1 << lu)))
+	{
+		g_luBad |= 1 << lu;
+		LogMessage("[EM2026] lineup %d went off %.0f units from its landing twice: not thrown again on this map", lu, by);
+	}
+}
+
+// An HE or a flash about to go off near a teammate (a smoke hurts no one).
+bool TeamAtTarget(int c)
+{
+	if (g_nade[c] == NADE_SMOKE) return false;
+	float radius = g_nade[c] == NADE_HE ? 350.0 : 300.0;
+	for (int o = 1; o <= MaxClients; o++)
+	{
+		if (o == c || !IsClientInGame(o) || !IsPlayerAlive(o) || GetClientTeam(o) != GetClientTeam(c)) continue;
+		float p[3];
+		GetClientAbsOrigin(o, p);
+		if (GetVectorDistance(p, g_nadeTarget[c]) < radius) return true;
+	}
+	return false;
+}
+
 // After a lineup (thrown or given up): the order the bot had.
 void LineupDone(int c)
 {
@@ -849,6 +881,13 @@ bool ThrowStep(int c, int &buttons, float vel[3], float angles[3], int &weapon)
 	{
 		case 0:
 		{
+			if (TeamAtTarget(c))
+			{
+				Debug("%N keeps its grenade: a teammate is where it would go off", c);
+				if (g_nadeLineup[c] != -1) LineupDone(c);
+				g_nade[c] = NADE_NONE;
+				return false;
+			}
 			FakeClientCommandEx(c, "use %s", g_nadeClass[g_nade[c]]);
 			// By eye: the angle whose flight ends nearest the target, if one gets there at all.
 			if (g_nadeLineup[c] == -1)
@@ -880,6 +919,16 @@ bool ThrowStep(int c, int &buttons, float vel[3], float angles[3], int &weapon)
 			else
 			{
 				buttons = IN_ATTACK;
+				if (now >= g_nadeTime[c] && TeamAtTarget(c))
+				{
+					// A teammate walked in: put away, the pin back in.
+					Debug("%N puts its grenade away: a teammate is where it would go off", c);
+					FakeClientCommandEx(c, "lastinv");
+					Telemetry_ScriptedCancel(c);
+					if (g_nadeLineup[c] != -1) LineupDone(c);
+					g_nade[c] = NADE_NONE;
+					return false;
+				}
 				if (now >= g_nadeTime[c])
 				{
 					g_nadeStage[c] = 3;
@@ -1385,7 +1434,7 @@ public Action Timer_Director(Handle timer)
 	if (!Directing() || !g_roundLive || g_tour) return Plugin_Continue;
 	float now = GetGameTime(), t = now - g_freezeEnd;
 	if (g_cvDebug.BoolValue && RoundToFloor(t * 2.0) % 20 == 0) LogPositions(t);
-	if (g_bombPlanted) return Plugin_Continue;
+	if (g_bombPlanted) { Bomb_Tick(now); return Plugin_Continue; }
 
 	// T: the fake shows itself on one site, then the execute.
 	if (!g_tFaked && (g_tFlags & (R_FAKE_A | R_FAKE_B)) && t > 22.0)
@@ -1410,7 +1459,7 @@ public Action Timer_Director(Handle timer)
 		int x = g_tTarget >= 0 ? g_tTarget : 0;
 		int r = x == 0 ? ROUTE_A1 : ROUTE_B1;
 		for (int c = 1; c <= MaxClients; c++)
-			if (IsBot(c, CS_TEAM_T) && !g_isLurker[c]) GoAlongAs(c, INTENT_TAKE_CONTROL, r, StagingIndex(r, 700.0 + 60.0 * float(c % 4)), false, 0.0);
+			if (IsBot(c, CS_TEAM_T) && !g_isLurker[c]) GoAlongAs(c, INTENT_TAKE_CONTROL, r, StagingIndex(r, 650.0 + 110.0 * float(c % 4)), false, 0.0);
 	}
 	if (!g_tExecuted && now >= g_tExecAt) Execute();
 	// The bomb: fetched when it is down, carried to the site when its carrier stopped short.
@@ -1550,7 +1599,7 @@ void Execute()
 		static const int kinds[3] = { NADE_SMOKE, NADE_FLASH, NADE_HE };
 		for (int k = 0; k < 3 && !lineup; k++)
 		{
-			int lu = Lineup_ForSite(kinds[k], CS_TEAM_T, x, g_luUsed);
+			int lu = Lineup_ForSite(kinds[k], CS_TEAM_T, x, g_luUsed | g_luBad);
 			if (lu != -1 && StartLineup(c, lu)) { lineup = true; if (kinds[k] == NADE_SMOKE) smoke = true; }
 		}
 		if (lineup || smoke || !HasWeapon(c, "weapon_smokegrenade")) continue;
@@ -1580,20 +1629,13 @@ public void Director_BombPlanted(Event event, const char[] name, bool dontBroadc
 	if (planted != -1) GetEntPropVector(planted, Prop_Data, "m_vecOrigin", bomb);
 	for (int c = 1; c <= MaxClients; c++)
 	{
-		if (!IsClientInGame(c) || !IsFakeClient(c) || !IsPlayerAlive(c)) continue;
-		if (GetClientTeam(c) == CS_TEAM_CT)
-		{
-			// The retake: to the bomb (fighting on the way), and the first there defuses.
-			Order(c, INTENT_RETAKE, bomb, bomb, false, 0.0);
-		}
-		else
-		{
-			// Post-plant: hold the site from cover, watching the CT side; the lurker closes in.
-			int i = c % g_anchorCount[s];
-			if (g_task[c] == TASK_PLANT) continue;
-			Order(c, INTENT_POSTPLANT, g_anchorPos[s][i], g_ctEntryPos[s], false, 0.0);
-		}
+		if (!IsBot(c, CS_TEAM_T) || g_task[c] == TASK_PLANT || g_anchorCount[s] == 0) continue;
+		// Post-plant: hold the site from cover, watching the CT side.
+		int i = c % g_anchorCount[s];
+		Order(c, INTENT_POSTPLANT, g_anchorPos[s][i], g_ctEntryPos[s], false, 0.0);
 	}
+	// The retake: one CT defuses, the others cover him (em2026_bomb.sp).
+	Bomb_Planted(s, bomb);
 	Debug("bomb planted on %s", s == 0 ? "A" : "B");
 }
 
@@ -1736,9 +1778,24 @@ void FindPlantAreas()
 // Where a T goes on the execute: the carrier to the bomb zone, the others spread over it.
 void ExecuteGoal(int c, int x, float out[3])
 {
-	if (GetPlayerWeaponSlot(c, 4) != -1) PlantSpot(x, 0, out);
+	if (GetPlayerWeaponSlot(c, 4) != -1) { PlantSpot(x, 0, out); return; }
+	// The others clear the site: each walks onto one of the spots a CT holds it from (the map's
+	// positions of the site, else the director's anchor spots), so every corner gets checked.
+	float spots[8][3];
+	int n = SiteSpots(x, spots, 8);
+	int k = 0;
+	for (int o = 1; o < c; o++) if (IsBot(o, CS_TEAM_T) && GetPlayerWeaponSlot(o, 4) == -1) k++;
+	if (n > 0 && k < n) out = spots[k];
 	else if (g_plantCount[x] > 0) out = g_areaPos[g_plantArea[x][(1 + 3 * (c % 5)) % g_plantCount[x]]];
 	else out = g_areaHide[g_siteArea[x]];
+}
+
+// The spots CTs hold site x from: the map's positions of the site, then the director's anchors.
+int SiteSpots(int x, float[][] spots, int max)
+{
+	int n = MapData_SiteSpots(x, spots, max);
+	for (int k = 0; k < g_anchorCount[x] && n < max; k++) { spots[n][0] = g_anchorPos[x][k][0]; spots[n][1] = g_anchorPos[x][k][1]; spots[n][2] = g_anchorPos[x][k][2]; n++; }
+	return n;
 }
 
 // A place to plant on site x: the k-th area of its bomb zone, else (no zone found) its hiding spot,
@@ -1778,7 +1835,7 @@ void CtUtility(int site)
 	float now = GetGameTime();
 	for (int k = 0; k < 3; k++)
 	{
-		int lu = Lineup_ForSite(kinds[k], CS_TEAM_CT, site, g_luUsed);
+		int lu = Lineup_ForSite(kinds[k], CS_TEAM_CT, site, g_luUsed | g_luBad);
 		if (lu == -1) continue;
 		float origin[3], aim[3], land[3];
 		bool jump;

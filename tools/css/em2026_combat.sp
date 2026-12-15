@@ -33,6 +33,7 @@ float cb_sprayPitch[MAXPLAYERS + 1], cb_sprayYaw[MAXPLAYERS + 1], cb_lastShot[MA
 int cb_target[MAXPLAYERS + 1], cb_burst[MAXPLAYERS + 1];
 float cb_err[MAXPLAYERS + 1][3], cb_jit[MAXPLAYERS + 1][3], cb_nextJit[MAXPLAYERS + 1], cb_zone[MAXPLAYERS + 1], cb_shake[MAXPLAYERS + 1], cb_lag[MAXPLAYERS + 1];
 float cb_nadeCheck[MAXPLAYERS + 1], cb_unsafeSince[MAXPLAYERS + 1];
+float cb_safeAng[MAXPLAYERS + 1][3], cb_safeUntil[MAXPLAYERS + 1], cb_pinSince[MAXPLAYERS + 1]; // a held grenade thrown away from the team
 bool cb_nadeBlocked[MAXPLAYERS + 1];
 
 void Combat_Init()
@@ -129,8 +130,10 @@ bool Combat_RunCmd(int c, int &buttons, float angles[3])
 	float now = GetGameTime();
 	char weapon[32];
 	GetClientWeapon(c, weapon, sizeof(weapon));
+	// Planting: the button stays down whatever it sees (a release starts the plant again).
+	if (StrEqual(weapon, "weapon_c4")) return false;
 	if (StrContains(weapon, "grenade") != -1 || StrEqual(weapon, "weapon_flashbang"))
-		return g_nade[c] == NADE_NONE && TeamSafeGrenade(c, weapon, buttons, now);
+		return g_nade[c] == NADE_NONE && TeamSafeGrenade(c, weapon, buttons, angles, now);
 	if (now >= cb_nextSense[c])
 	{
 		cb_nextSense[c] = now + 0.1;
@@ -231,12 +234,22 @@ public void Combat_WeaponFire(Event event, const char[] name, bool dontBroadcast
 // whose burst would land near a teammate is held back (checked every 0.3 s). A grenade leaves the
 // hand when the attack button is let go with the pin out, so before the pin the attack is held
 // back, and with the pin out it is kept pressed (no throw); unsafe for 1.5 s, the bot puts it away.
-bool TeamSafeGrenade(int c, const char[] weapon, int &buttons, float now)
+bool TeamSafeGrenade(int c, const char[] weapon, int &buttons, float angles[3], float now)
 {
 	if (StrEqual(weapon, "weapon_smokegrenade")) return false;
+	// Being thrown away from the team: the release, along the safe angles.
+	if (now < cb_safeUntil[c])
+	{
+		angles = cb_safeAng[c];
+		TeleportEntity(c, NULL_VECTOR, angles, NULL_VECTOR);
+		buttons &= ~IN_ATTACK;
+		return true;
+	}
 	int gren = GetEntPropEnt(c, Prop_Send, "m_hActiveWeapon");
 	bool pin = gren > MaxClients && HasEntProp(gren, Prop_Send, "m_bPinPulled") && GetEntProp(gren, Prop_Send, "m_bPinPulled") != 0;
-	if (!(buttons & IN_ATTACK) && !pin) { cb_unsafeSince[c] = 0.0; return false; }
+	if (!(buttons & IN_ATTACK) && !pin) { cb_unsafeSince[c] = 0.0; cb_pinSince[c] = 0.0; return false; }
+	if (!pin) cb_pinSince[c] = 0.0;
+	else if (cb_pinSince[c] == 0.0) cb_pinSince[c] = now;
 	if (now >= cb_nadeCheck[c])
 	{
 		cb_nadeCheck[c] = now + 0.3;
@@ -254,19 +267,73 @@ bool TeamSafeGrenade(int c, const char[] weapon, int &buttons, float now)
 			if (GetVectorDistance(p, burst) < radius) cb_nadeBlocked[c] = true;
 		}
 	}
-	if (!cb_nadeBlocked[c]) { cb_unsafeSince[c] = 0.0; return false; }
+	if (!cb_nadeBlocked[c])
+	{
+		cb_unsafeSince[c] = 0.0;
+		// The game's bot holds a grenade with its pin out in a fight: let go after 1.2 s.
+		if (pin && now - cb_pinSince[c] > 1.2)
+		{
+			buttons &= ~IN_ATTACK;
+			cb_pinSince[c] = 0.0;
+			return true;
+		}
+		return false;
+	}
 	if (!pin)
 	{
 		buttons &= ~IN_ATTACK;
 		return true;
 	}
+	// The pin is out and its team is where it would go off: held a moment (the team may move),
+	// then thrown where it hurts none of them, or put away; never held on.
 	buttons |= IN_ATTACK;
 	if (cb_unsafeSince[c] == 0.0) cb_unsafeSince[c] = now;
-	else if (now - cb_unsafeSince[c] > 1.5)
+	else if (now - cb_unsafeSince[c] > 0.4)
 	{
 		cb_unsafeSince[c] = 0.0;
-		FakeClientCommandEx(c, "lastinv");
-		Debug("%N puts its grenade away: its team is where it would go off", c);
+		int kind = StrEqual(weapon, "weapon_flashbang") ? NADE_FLASH : NADE_HE;
+		if (SafeThrow(c, kind, cb_safeAng[c]))
+		{
+			cb_safeUntil[c] = now + 0.4;
+			Debug("%N throws its grenade away from its team", c);
+		}
+		else
+		{
+			FakeClientCommandEx(c, "lastinv");
+			Debug("%N puts its grenade away: its team is where it would go off", c);
+		}
 	}
 	return true;
+}
+
+// Angles near the bot's view whose throw goes off away from all its teammates (and from itself).
+bool SafeThrow(int c, int kind, float out[3])
+{
+	static const float yaws[] = { 0.0, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 135.0, -135.0, 180.0 };
+	static const float pitches[] = { -15.0, 5.0, -35.0 };
+	float ang[3], me[3], burst[3];
+	GetClientEyeAngles(c, ang);
+	GetClientEyePosition(c, me);
+	float radius = kind == NADE_HE ? 350.0 : 500.0;
+	for (int i = 0; i < sizeof(yaws); i++)
+		for (int j = 0; j < sizeof(pitches); j++)
+		{
+			float yaw = ang[1] + yaws[i];
+			SimulateThrow(c, pitches[j], yaw, kind, burst);
+			if (GetVectorDistance(burst, me) < radius) continue;
+			bool safe = true;
+			for (int o = 1; o <= MaxClients && safe; o++)
+			{
+				if (o == c || !IsClientInGame(o) || !IsPlayerAlive(o) || GetClientTeam(o) != GetClientTeam(c)) continue;
+				float p[3];
+				GetClientEyePosition(o, p);
+				if (GetVectorDistance(p, burst) < radius) safe = false;
+			}
+			if (!safe) continue;
+			out[0] = pitches[j];
+			out[1] = yaw;
+			out[2] = 0.0;
+			return true;
+		}
+	return false;
 }

@@ -10,8 +10,8 @@
 //     middle route. Every one on the CT half: the CTs walk there in under 70% of the Ts' way. Then the tour (em2026_tour.sp) sends every CT bot to every
 //     one of them; a spot that fewer than half of them reached is dropped, and the best that are left
 //     are kept: three per site (Anchor, Support, Trader), two for the AWP and two for mid.
-//  2. Lineups. For each site: the Ts' smoke on the CTs' way in, flash over the site and HE on the
-//     first site position; the CTs' smoke, flash and HE on the Ts' way in; and a T smoke on mid. The
+//  2. Lineups. For each site: the Ts' smoke on the CTs' way in, a smoke cutting the first site
+//     position's view of the Ts' way in, a flash over the site and an HE on that position; the CTs' smoke, flash and HE on the Ts' way in; and a T smoke on mid. The
 //     spots on and near the routes are tried in the flight model (SimulateFrom), and the best three
 //     are thrown for real by bots put there (a miss once more from the same spot, aimed as far the
 //     other way): a throw that goes off near enough its target is kept, with the spot, the angles and
@@ -163,7 +163,7 @@ static bool OnTRoute(int a)
 }
 
 // Walking distance over the mesh from area `from` to every area (Dijkstra; unreachable 1e9).
-static void Flood(int from, float[] dist)
+void Flood(int from, float[] dist)
 {
 	static bool done[MAX_AREAS];
 	for (int a = 0; a < g_areaCount; a++) { dist[a] = 1.0e9; done[a] = false; }
@@ -189,7 +189,7 @@ static void Flood(int from, float[] dist)
 static bool CtHalf(int a) { return sv_fromCT[a] < 3000.0 && sv_fromCT[a] < sv_fromT[a] * 0.7; }
 
 // Where the Ts come into site `s`: the last areas of its routes before the site, `back` areas back.
-static void TEntry(int s, int k, int back, float out[3])
+void TEntry(int s, int k, int back, float out[3])
 {
 	int r = s == 0 ? (k == 0 ? ROUTE_A1 : ROUTE_A2) : (k == 0 ? ROUTE_B1 : ROUTE_B2);
 	int i = g_routeEntry[r] - back;
@@ -386,6 +386,19 @@ void Survey_LineupsStart()
 		FormatEx(purpose, sizeof(purpose), "%s execute", sv_letter[s]);
 		FormatEx(name, sizeof(name), "%s CT entrance smoke", sv_letter[s]);
 		SurveyAddJob(NADE_SMOKE, CS_TEAM_T, s, g_ctEntryPos[s], 110.0, name, purpose);
+		// The anchor's view of the Ts' way in cut: a smoke two fifths of the way from him to it.
+		if (GetVectorDistance(anchor, g_siteCenter[s]) > 1.0)
+		{
+			float cross[3];
+			for (int k = 0; k < 3; k++) cross[k] = anchor[k] + (entry[k] - anchor[k]) * 0.4;
+			int a = AreaAt(cross);
+			if (a >= 0)
+			{
+				cross[2] = g_areaPos[a][2];
+				FormatEx(name, sizeof(name), "%s anchor smoke", sv_letter[s]);
+				SurveyAddJob(NADE_SMOKE, CS_TEAM_T, s, cross, 110.0, name, purpose);
+			}
+		}
 		flash = g_siteCenter[s];
 		flash[2] += 90.0;
 		FormatEx(name, sizeof(name), "%s site flash", sv_letter[s]);
@@ -414,6 +427,17 @@ void Survey_LineupsStart()
 	sv_started = GetGameTime();
 	LogMessage("[EM2026] survey: %d lineup(s) to find", sv_jobCount);
 	CreateTimer(0.1, Timer_Survey, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+}
+
+// Does a CT position of site `s` (mid's for -1) see area `a`?
+static bool InCTPositionsSight(int a, int s)
+{
+	for (int i = 0; i < md_posCount; i++)
+	{
+		if (!InList(md_posEm[i], s == 0 ? "A-site" : s == 1 ? "B-site" : "Mid")) continue;
+		if (Visible(md_posOrigin[i], g_areaPos[a])) return true;
+	}
+	return false;
 }
 
 // Where job `j` can be thrown from: the spots of its side that the flight model says reach the
@@ -466,7 +490,9 @@ static void SurveyCandidates(int j)
 		eye[2] += 64.0;
 		float err = SolveFrom(eye, kind, sv_jobTarget[j], aim);
 		if (err > sv_jobTol[j] * 0.6) continue;
-		float score = err + (Visible(g_areaPos[a], sv_jobTarget[j]) ? 250.0 : 0.0);
+		// Thrown from cover: out of the target's sight, and for the Ts out of the CT positions' sight.
+		float score = err + (Visible(g_areaPos[a], sv_jobTarget[j]) ? 250.0 : 0.0)
+			+ (sv_jobSide[j] == CS_TEAM_T && InCTPositionsSight(a, s) ? 400.0 : 0.0);
 		// Into the sorted short list.
 		int at = sv_candCount[j];
 		while (at > 0 && candScore[at - 1] > score) at--;

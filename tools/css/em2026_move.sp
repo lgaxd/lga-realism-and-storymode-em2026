@@ -35,6 +35,8 @@ float g_wp[MAXPLAYERS + 1][MAX_ROUTE][3];
 float g_backTo[MAXPLAYERS + 1][3], g_backUntil[MAXPLAYERS + 1];
 // Holding: when the view was last checked, and whether the next aim must be searched for.
 float g_holdCheck[MAXPLAYERS + 1];
+// Holding: now and then a short step aside and, the next time, back (a player is never stock-still).
+float g_shuffleAt[MAXPLAYERS + 1], g_shuffleUntil[MAXPLAYERS + 1], g_shuffleSide[MAXPLAYERS + 1];
 bool g_holdScan[MAXPLAYERS + 1];
 
 void Portal(int a, int b, float out[3])
@@ -152,13 +154,47 @@ void Arrived(int c)
 		case INTENT_RETAKE: g_intent[c] = INTENT_DEFUSE;
 		case INTENT_FETCH_BOMB: g_intent[c] = INTENT_WAIT_PUSH;
 	}
-	// On the site after an execute, the carrier plants.
-	if (g_tExecuted && GetClientTeam(c) == CS_TEAM_T && GetPlayerWeaponSlot(c, 4) != -1 && GetEntProp(c, Prop_Send, "m_bInBombZone"))
+	// On the site after an execute, the carrier plants; short of the bomb zone, it tries another spot.
+	if (g_tExecuted && GetClientTeam(c) == CS_TEAM_T && GetPlayerWeaponSlot(c, 4) != -1)
 	{
-		g_task[c] = TASK_PLANT;
-		g_intent[c] = INTENT_PLANT;
+		if (GetEntProp(c, Prop_Send, "m_bInBombZone"))
+		{
+			g_task[c] = TASK_PLANT;
+			g_intent[c] = INTENT_PLANT;
+			g_plantStartAt[c] = 0.0;
+		}
+		else if (g_intent[c] == INTENT_EXECUTE && !g_bombPlanted)
+		{
+			Debug("%N got to its plant spot outside the bomb zone: another spot", c);
+			NextPlantSpot(c);
+			return;
+		}
 	}
 	if (g_intent[c] == INTENT_DEFUSE) g_task[c] = TASK_DEFUSE;
+}
+
+// A fight before the throw: the grenade put away, the gun out.
+void DropThrow(int c)
+{
+	char weapon[32];
+	GetClientWeapon(c, weapon, sizeof(weapon));
+	if (StrContains(weapon, "grenade") != -1 || StrEqual(weapon, "weapon_flashbang")) FakeClientCommandEx(c, "lastinv");
+	Debug("%N drops its throw for a fight", c);
+	Telemetry_ScriptedCancel(c);
+	if (g_nadeLineup[c] != -1) LineupDone(c);
+	g_nade[c] = NADE_NONE;
+	g_nadeLineup[c] = -1;
+}
+
+// The carrier's next plant spot on the site of the execute.
+void NextPlantSpot(int c)
+{
+	int x = g_tTarget >= 0 ? g_tTarget : 0;
+	float spot[3];
+	g_plantStartAt[c] = 0.0;
+	Telemetry_PlantRetry();
+	PlantSpot(x, ++g_plantTry[c], spot);
+	Order(c, INTENT_EXECUTE, spot, g_ctEntryPos[x], false, 0.0);
 }
 
 // What is left of the route: to its next area, then area to area, then to the goal.
@@ -406,6 +442,34 @@ void HoldStill(int c, const float pos[3], int &buttons, float vel[3], float angl
 	}
 	vel[0] = 0.0; vel[1] = 0.0; vel[2] = 0.0;
 	buttons &= IN_RELOAD | IN_DUCK;
+	if (now >= g_shuffleAt[c])
+	{
+		g_shuffleAt[c] = now + GetRandomFloat(2.5, 5.0);
+		g_shuffleSide[c] = g_shuffleSide[c] > 0.0 ? -1.0 : 1.0;
+		if (StepClear(pos, angles[1] + 90.0 * g_shuffleSide[c])) g_shuffleUntil[c] = now + 0.3;
+	}
+	if (now < g_shuffleUntil[c])
+	{
+		vel[1] = -100.0 * g_shuffleSide[c]; // sideways, at a walk (silent)
+		buttons |= IN_SPEED;
+	}
+}
+
+// Is a step of ~32 units along `yaw` free (no wall at the knees) and on the same floor (no drop)?
+bool StepClear(const float pos[3], float yaw)
+{
+	float r = yaw * 0.0174533, from[3], to[3], down[3];
+	from = pos;
+	from[2] += 20.0;
+	to[0] = pos[0] + Cosine(r) * 40.0;
+	to[1] = pos[1] + Sine(r) * 40.0;
+	to[2] = from[2];
+	TR_TraceRayFilter(from, to, MASK_PLAYERSOLID, RayType_EndPoint, TraceNoPlayers);
+	if (TR_DidHit()) return false;
+	down = to;
+	down[2] = pos[2] - 24.0;
+	TR_TraceRayFilter(to, down, MASK_PLAYERSOLID, RayType_EndPoint, TraceNoPlayers);
+	return TR_DidHit();
 }
 
 public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon)
@@ -431,6 +495,12 @@ Action Move_RunCmd(int client, int &buttons, float vel[3], float angles[3], int 
 	}
 	if (now < g_engagedUntil[client] && g_task[client] != TASK_PLANT && g_task[client] != TASK_DEFUSE)
 	{
+		// A throw under way (the pin out) is finished first; one not started yet is dropped for the gun.
+		if (g_nade[client] != NADE_NONE)
+		{
+			if (g_nadeStage[client] >= 2 && ThrowStep(client, buttons, vel, angles, weapon)) return Plugin_Changed;
+			DropThrow(client);
+		}
 		g_wasEngaged[client] = true;
 		return Plugin_Continue;
 	}
@@ -454,7 +524,15 @@ Action Move_RunCmd(int client, int &buttons, float vel[3], float angles[3], int 
 	if (g_task[client] == TASK_PLANT)
 	{
 		int c4 = GetPlayerWeaponSlot(client, 4);
-		if (c4 == -1) { g_task[client] = TASK_HOLD; g_intent[client] = INTENT_POSTPLANT; return Plugin_Continue; }
+		if (c4 == -1) { g_plantStartAt[client] = 0.0; g_task[client] = TASK_HOLD; g_intent[client] = INTENT_POSTPLANT; return Plugin_Continue; }
+		// Out of the zone (its edge), or no plant after 6 s (blocked): another spot.
+		if (g_plantStartAt[client] == 0.0) g_plantStartAt[client] = now;
+		if (!GetEntProp(client, Prop_Send, "m_bInBombZone") || now - g_plantStartAt[client] > 6.0)
+		{
+			Debug("%N can't plant here (%s): another spot", client, GetEntProp(client, Prop_Send, "m_bInBombZone") ? "too long" : "out of the zone");
+			NextPlantSpot(client);
+			return Plugin_Continue;
+		}
 		weapon = c4;
 		if (GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon") != c4) FakeClientCommandEx(client, "use weapon_c4");
 		vel[0] = 0.0; vel[1] = 0.0;
@@ -562,7 +640,9 @@ void Watchdog(int c, const float pos[3], float moveYaw, int &buttons, float now)
 	float rem = Remaining(c, pos);
 	if (rem < g_bestRem[c] - 24.0) { g_bestRem[c] = rem; g_progressAt[c] = now; }
 	bool exact = g_intent[c] == INTENT_RETAKE || g_intent[c] == INTENT_FETCH_BOMB;
-	if (!exact && Dist2D(pos, g_goal[c]) < 90.0 && FloatAbs(pos[2] - g_goal[c][2]) < 40.0 && (still && g_stuck[c] >= 1 || now - g_progressAt[c] > 1.0))
+	// A group's meeting spot is loose: within ~1.5 m with teammates around is there.
+	float near = g_intent[c] == INTENT_TAKE_CONTROL ? 150.0 : 90.0;
+	if (!exact && Dist2D(pos, g_goal[c]) < near && FloatAbs(pos[2] - g_goal[c][2]) < 40.0 && (still && g_stuck[c] >= 1 || now - g_progressAt[c] > 1.0))
 	{
 		// Blocked within reach of the spot (a corner, a box, a teammate on it): close enough.
 		g_stuck[c] = 0;
@@ -760,7 +840,7 @@ void Director_Death(int victim, int attacker)
 		for (int c = 1; c <= MaxClients; c++)
 		{
 			if (c == victim || !IsBot(c, side) || now < g_engagedUntil[c] || g_nade[c] != NADE_NONE) continue;
-			if (g_task[c] == TASK_PLANT || g_task[c] == TASK_DEFUSE || g_intent[c] == INTENT_TRADE) continue;
+			if (g_task[c] == TASK_PLANT || g_task[c] == TASK_DEFUSE || g_intent[c] == INTENT_TRADE || Bomb_Busy(c)) continue;
 			if (g_role[c] == ROLE_AWPER || g_isLurker[c]) continue;
 			float p[3];
 			GetClientAbsOrigin(c, p);

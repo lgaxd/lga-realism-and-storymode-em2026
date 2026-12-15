@@ -33,9 +33,14 @@ float tm_cmdVel[MAXPLAYERS + 1][2];
 float tm_combatUntil[MAXPLAYERS + 1];
 float tm_planDist[MAXPLAYERS + 1];
 bool tm_planMeasured[MAXPLAYERS + 1];
-int tm_pendingKind[MAXPLAYERS + 1];
+int tm_pendingKind[MAXPLAYERS + 1], tm_pendingLineup[MAXPLAYERS + 1];
+float tm_pinSince[MAXPLAYERS + 1];
 float tm_pendingTarget[MAXPLAYERS + 1][3];
 int tm_scripted, tm_onTarget;
+// The bomb (em2026_bomb.sp, em2026_move.sp): deaths in its blast, the most CTs on it at once, plant spots changed;
+// and how long the bots held a grenade with its pin out.
+int tm_blastDeaths, tm_atBombMost, tm_plantRetries;
+float tm_pinHeld;
 bool tm_roundOn, tm_bombPlanted;
 float tm_freezeEnd;
 char tm_names[MAXPLAYERS + 1][64];
@@ -77,6 +82,7 @@ void Telemetry_RoundStart()
 	tm_scripted = 0;
 	tm_onTarget = 0;
 	tm_bombPlanted = false;
+	tm_blastDeaths = 0; tm_atBombMost = 0; tm_plantRetries = 0; tm_pinHeld = 0.0;
 	ta_shots = 0; ta_hits = 0; ta_headHits = 0; ta_kills = 0; ta_hsKills = 0; ta_autoKills = 0;
 	ta_burstKills[0] = 0; ta_burstKills[1] = 0; ta_burstKills[2] = 0;
 	ta_nTtd = 0; ta_nTtk = 0; ta_nFtk = 0;
@@ -217,11 +223,15 @@ public Action Timer_Spot(Handle timer)
 }
 
 // The director throws a grenade at a target.
-void Telemetry_ScriptedThrow(int c, int kind, const float target[3])
+void Telemetry_ScriptedThrow(int c, int kind, const float target[3], int lineup = -1)
 {
 	tm_pendingKind[c] = kind;
 	tm_pendingTarget[c] = target;
+	tm_pendingLineup[c] = lineup;
 }
+
+// A throw given up before it left the hand: no landing to measure.
+void Telemetry_ScriptedCancel(int c) { tm_pendingKind[c] = 0; }
 
 public void Telemetry_Detonate(Event event, const char[] name, bool dontBroadcast)
 {
@@ -237,6 +247,7 @@ public void Telemetry_Detonate(Event event, const char[] name, bool dontBroadcas
 	tm_scripted++;
 	float d = GetVectorDistance(at, tm_pendingTarget[c]);
 	if (d <= TM_ON_TARGET) tm_onTarget++;
+	if (d > 400.0 && tm_pendingLineup[c] >= 0) Director_LineupMissed(tm_pendingLineup[c], d);
 	Debug("%N's %s landed %.0f units from its target", c, kind == NADE_SMOKE ? "smoke" : kind == NADE_FLASH ? "flash" : "HE", d);
 }
 
@@ -281,6 +292,15 @@ public Action Timer_Telemetry(Handle timer)
 		float speed = SquareRoot(v[0] * v[0] + v[1] * v[1]);
 
 		if (!fighting && speed < 20.0 && !TmHasIntent(c)) tm_idle[c] += TM_STEP;
+		int held = GetEntPropEnt(c, Prop_Send, "m_hActiveWeapon");
+		if (held > MaxClients && HasEntProp(held, Prop_Send, "m_bPinPulled") && GetEntProp(held, Prop_Send, "m_bPinPulled"))
+		{
+			tm_pinHeld += TM_STEP;
+			if (tm_pinSince[c] == 0.0) tm_pinSince[c] = now;
+			else if (now - tm_pinSince[c] >= 2.0 && now - tm_pinSince[c] < 2.0 + TM_STEP)
+				Debug("%N has held a grenade's pin for 2 s (nade %d stage %d, task %d, intent %d%s)", c, g_nade[c], g_nadeStage[c], g_task[c], g_intent[c], fighting ? ", fighting" : "");
+		}
+		else tm_pinSince[c] = 0.0;
 
 		// Looking at a wall.
 		bool wall = false;
@@ -370,7 +390,8 @@ void Telemetry_RoundEnd(int winnerSide, int reason)
 	int firstTeam = TeamOf(firstVictim), firstSlot = SlotOf(firstVictim, firstTeam);
 	f.WriteLine("  \"trades\": {\"deaths\": %d, \"traded\": %d, \"first_side\": \"%s\", \"first_role\": \"%s\", \"first_traded\": %s},", deaths, traded,
 		firstSide == CS_TEAM_T ? "T" : firstSide == CS_TEAM_CT ? "CT" : "", firstSlot >= 0 ? g_playerRole[firstTeam][firstSlot] : "", firstTraded ? "true" : "false");
-	f.WriteLine("  \"utility\": {\"scripted\": %d, \"on_target\": %d, \"team_flashes\": %d, \"team_he_hits\": %d},", tm_scripted, tm_onTarget, g_teamFlashes, g_teamHeHits);
+	f.WriteLine("  \"utility\": {\"scripted\": %d, \"on_target\": %d, \"team_flashes\": %d, \"team_he_hits\": %d, \"pin_held_s\": %.2f},", tm_scripted, tm_onTarget, g_teamFlashes, g_teamHeHits, tm_pinHeld);
+	f.WriteLine("  \"bomb\": {\"blast_deaths\": %d, \"most_at_bomb\": %d, \"plant_retries\": %d},", tm_blastDeaths, tm_atBombMost, tm_plantRetries);
 	f.WriteLine("  \"aim\": {\"shots\": %d, \"hits\": %d, \"head_hits\": %d, \"kills\": %d, \"hs_kills\": %d, \"auto_kills\": %d, \"burst_kills\": [%d, %d, %d],",
 		ta_shots, ta_hits, ta_headHits, ta_kills, ta_hsKills, ta_autoKills, ta_burstKills[0], ta_burstKills[1], ta_burstKills[2]);
 	TaWriteList(f, "ttd", ta_ttd, ta_nTtd, ",");
@@ -420,3 +441,5 @@ void Telemetry_Done()
 	if (f != null) { f.WriteLine("%d", g_hPlayed); delete f; }
 	LogMessage("[EM2026] test run %s: %d round(s) written", g_hLabel, g_hPlayed);
 }
+
+void Telemetry_PlantRetry() { tm_plantRetries++; }

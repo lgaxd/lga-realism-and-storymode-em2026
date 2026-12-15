@@ -18,7 +18,7 @@ Status: ✅ done · 🧪 built, waiting for its checks · ⏳ waiting for the us
 | M7 | Information and mid-round: no shared vision, delayed callouts, fake reading | ⬜ |
 | M8 | Combat from attributes: reaction, accuracy, spray, flick, per-round variance | 🧪 |
 | M9 | Round end and economy: post-plant, retakes, saves, team buys | 🧪 |
-| M10 | Other maps and calibration | ⬜ |
+| M10 | Other maps and calibration | 🧪 |
 | M11 | Results back to the save: stats, interrupted matches, Map Familiarity | 🧪 |
 | M12 | LAN crowd in both games | 🧪 |
 
@@ -44,7 +44,7 @@ tools/css/em2026_mapdata.sp keeps each map's positions, callouts and lineups in 
 The survey finds them in the game, so nobody records a map by hand (`python tools/css/harness.py --survey [--map <map>]`, tools/css/em2026_survey.sp). Two rounds of bots that don't fight:
 
 - Positions: for each site, the three spots that see the Ts' ways in best (300 to 1700 units away, off the Ts' routes, inside the site counting more), as `A-site`/`B-site` with the roles Anchor, Support and Trader; two AWP spots with the longest sight lines down the Ts' routes from the CT half; two mid spots watching the middle route. The tour then sends every CT bot to each one, and a spot fewer than half of them reached is dropped.
-- Lineups: per site, the Ts' smoke on the CTs' way in, flash over the site and HE on the first site position (purpose "A execute"), and the CTs' smoke, flash and HE on the Ts' way in ("A hold"); a T smoke on mid. Spots on the routes are tried in the flight model, the best three are thrown for real by bots put there, and a throw is kept only if it went off near its target (~1.1 m for a smoke, ~1.6 m for a flash or HE), with where it really went off.
+- Lineups: per site, the Ts' smoke on the CTs' way in, a smoke cutting the first site position's view of the Ts' way in, a flash over the site and an HE on that position (purpose "A execute", thrown from spots out of the CT positions' sight where there is one), and the CTs' smoke, flash and HE on the Ts' way in ("A hold"); a T smoke on mid. Spots on the routes are tried in the flight model, the best three are thrown for real by bots put there, and a throw is kept only if it went off near its target (~1.1 m for a smoke, ~1.6 m for a flash or HE), with where it really went off.
 - Callouts stay the navigation mesh's place names unless some are recorded (they are only names).
 - Every position is on the CT half: the CTs walk there (Dijkstra over the mesh from each spawn) in under 70% of the Ts' way, and no two groups share a spot.
 
@@ -69,6 +69,7 @@ tools/css/em2026_move.sp. Every directed bot has an intention (going to its posi
 - Anti-stuck: a jump over a low obstacle where the route goes up (never onto boxes off the mesh), then by turns a step aside and a walk back to the middle of the area it should be in; blocked within ~2 m of its spot, it has arrived (not on a retake or for the bomb); a new route round every area it got stuck at this round when the route stops getting shorter for 2.5 s; after three, it holds where it is. Routes avoid the mesh's jump areas (box hops) unless the floor is much longer, and positions worked out from the mesh are never on a box top.
 - Sound: walking (shift) near the enemy's sites or in the Ts' half for a CT; running on executes, rotations, retakes and rushes.
 - The bomb: on the execute the carrier goes to the middle of the site's bomb zone (the nav areas inside its func_bomb_target; a place named BombsiteB on the mesh is wider than where the bomb can go down) and the others spread over it; dropped, the nearest T fetches it; carried but short of the zone after the execute, the carrier tries the zone's next area; planted, the CTs go to the bomb and the first there defuses.
+- Holding, a bot takes a short silent step aside every 2.5 to 5 s and back the next time (never stock-still), only where the step is clear and on the same floor. A group's meeting spot before an execute counts as reached within ~1.5 m, the spots ~1 m apart along the route.
 
 Done when: idle and wall-staring seconds are down by 90% against the baseline, no stuck event in 20 rounds, and the debug hint matches what the bots do.
 
@@ -91,6 +92,9 @@ Done when: at least 50% of the Ts' entry deaths are traded (measured: 27% of all
 - Lineups are data (tools/css/em2026_mapdata.sp, in the map's file), found by the survey's real throws (M2); by hand, `em_lineup_rec <name> [purpose]` and a throw records the spot, the aim, a jump-throw and where it went off. `em_lineup_list`, `em_lineup_goto`, `em_lineup_del`.
 - On an execute each T bot throws the lineups whose purpose names the site ("A ...", "B ..."), smokes first, each lineup once a round: it walks to the exact spot, takes the recorded aim, throws (jumping if it was a jump-throw), and goes back to its order.
 - The CTs answer the first contact at a site with their own lineups for it, thrown by the nearest CT bot that has the grenade.
+- A fight before the pin is out: the throw is dropped and the gun comes back; with the pin out, the throw is finished first. A grenade the game's own bot would throw onto its team is thrown where it hurts none of them, and one it holds with the pin out for over 1.2 s is let go: a pin is never held on.
+- A lineup that goes off more than 4 m from its landing twice in real rounds (a teammate in front, something in the way) is not thrown again on that map.
+- On an execute the Ts other than the carrier clear the site: each walks onto one of the spots a CT holds it from (the map's positions, else the director's anchors).
 - Without a lineup the bot throws by eye: it simulates the flight (Counter-Strike: Source's throw speed, 0.4 gravity, 45% bounce, the 1.5 s fuse of flashes and HEs) for every angle and takes the one that goes off nearest the target.
 
 Done when: with the survey's lineups, at least 90% of scripted grenades go off within ~1.5 m of their target and no team flash or HE hits its own side more than once in 20 rounds.
@@ -122,8 +126,28 @@ Done when: on the strong-against-weak match the strong side wins most rounds and
 
 ## M9 · Round end and economy
 
-- Post-plant: the Ts hold the site from cover watching the CTs' way in; the CTs go to the bomb, fighting on the way, and the first there defuses.
+- Plant: the carrier plants inside the bomb zone; got to its spot outside the zone, out of the zone while planting, or no plant after 6 s, it moves on to the next spot. The combat module never releases the button while it plants (a release starts the plant again).
+- Post-plant (tools/css/em2026_bomb.sp): the Ts hold the site from cover watching the CTs' way in, and those within ~22 m run at the bomb when they hear a defuse. One CT defuses (the nearest bot, a kit counting as 4 m nearer) while the others cover him from the site's positions nearest the bomb, watching the Ts' ways in; if he dies the next takes over. Nobody waits for the blast: a T leaves when what is left of the timer is what he needs to get 1500 units away, a CT too when the defuse can't be done in time.
+- Measured on de_inferno (10 rounds): no death in the blast, never three CTs on the bomb at once.
 - Economy: each team's buy (eco, force, semi, full) follows its money and the tactic; grenades by role.
+
+## M10 · Other maps
+
+Every map the mod plays has been surveyed (tools/css/maps/), positions kept / lineups kept:
+
+| Map | Positions | Lineups |
+|---|---|---|
+| de_dust2 | 10 | 13 |
+| de_inferno | 10 | 13 |
+| de_nuke | 6 | 10 |
+| de_aztec | 7 | 12 |
+| de_dust | 6 | 10 |
+| de_port | 6 | 8 |
+| de_cbble | 6 | 4 |
+| de_tides | 3 | 6 |
+| de_train | 2 | 10 |
+
+Open: on de_train the bots reached only 17 of 60 trips (B, the AWP's and mid's spots all dropped), and de_tides kept only 3 positions. Most likely ladders: navdata.py reads areas and their links but not the mesh's ladders, so the director can't route or climb them. Next: ladders in the navigation data and the mover, then the survey again.
 
 ## M11 · Results back to the save
 

@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "map": "de_train",
+  "callouts": [
+  ],
+  "positions": [
+    {"name": "A site 1", "side": "ct", "callout": "BombsiteA", "em": ["A-site"], "roles": ["Anchor"], "stance": "stand",
+     "origin": [438.0, -262.0, -225.0], "angles": [0.16, 118.70], "aim": [-75.0, 675.0, -164.0], "fallback": []},
+    {"name": "A site 2", "side": "ct", "callout": "Middle", "em": ["A-site"], "roles": ["Support"], "stance": "stand",
+     "origin": [662.0, -612.0, -222.0], "angles": [0.23, 119.79], "aim": [-75.0, 675.0, -164.0], "fallback": []}
+  ],
+  "lineups": [
+    {"name": "A site HE", "nade": "he", "side": "t", "purpose": "A execute", "jump": false,
+     "origin": [-75.0, 588.0, -222.2], "angles": [-12.50, -58.88], "land": [448.4, -279.3, -179.2]},
+    {"name": "A T entrance smoke", "nade": "smoke", "side": "ct", "purpose": "A hold", "jump": false,
+     "origin": [-262.0, 25.0, -214.2], "angles": [-8.00, 73.94], "land": [-77.7, 687.4, -226.0]},
+    {"name": "Mid smoke", "nade": "smoke", "side": "t", "purpose": "Mid", "jump": false,
+     "origin": [-138.0, 688.0, -222.0], "angles": [-18.00, -56.33], "land": [611.0, -440.0, -219.9]},
+    {"name": "B T entrance smoke", "nade": "smoke", "side": "ct", "purpose": "B hold", "jump": false,
+     "origin": [562.0, -600.0, -220.2], "angles": [-16.50, 116.54], "land": [-84.6, 665.2, -226.3]},
+    {"name": "B entrance flash", "nade": "flash", "side": "ct", "purpose": "B hold", "jump": false,
+     "origin": [325.0, -188.0, -222.2], "angles": [-14.00, 114.86], "land": [-102.0, 733.4, -150.8]},
+    {"name": "A entrance HE", "nade": "he", "side": "ct", "purpose": "A hold", "jump": false,
+     "origin": [-262.0, 24.9, -212.0], "angles": [4.50, 73.94], "land": [-75.9, 678.1, -227.1]},
+    {"name": "A entrance flash", "nade": "flash", "side": "ct", "purpose": "A hold", "jump": false,
+     "origin": [-462.0, 188.0, -221.2], "angles": [5.00, 51.52], "land": [-65.1, 692.6, -217.0]},
+    {"name": "A site flash", "nade": "flash", "side": "t", "purpose": "A execute", "jump": false,
+     "origin": [-225.0, 700.0, -222.0], "angles": [-17.50, -31.61], "land": [620.3, 177.7, -68.2]},
+    {"name": "B entrance HE", "nade": "he", "side": "ct", "purpose": "B hold", "jump": false,
+     "origin": [200.0, -250.0, -221.4], "angles": [-12.50, 106.55], "land": [-88.7, 721.1, -178.4]},
+    {"name": "A anchor smoke", "nade": "smoke", "side": "t", "purpose": "A execute", "jump": false,
+     "origin": [-461.9, 562.0, -215.0], "angles": [-61.00, -32.88], "land": [242.9, 106.2, -213.9]}
+  ]
+}
