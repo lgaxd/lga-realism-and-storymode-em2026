@@ -1,0 +1,33 @@
+{
+ "rounds": 10,
+ "director": false,
+ "map": "de_dust2",
+ "idle_s_per_bot_round": 9.11,
+ "wall_s_per_bot_round": 0.91,
+ "wall_events": 51,
+ "stuck_events": 5,
+ "ct_setup_measured": 0,
+ "ct_setup_within_1m_pct": null,
+ "ct_setup_mean_dist": null,
+ "deaths": 67,
+ "traded_pct": 20.9,
+ "t_entry_first_deaths": 1,
+ "t_entry_first_traded_pct": 0.0,
+ "utility_scripted": 0,
+ "utility_on_target_pct": null,
+ "team_flashes": 0,
+ "team_he_hits": 1,
+ "t_wins": 6,
+ "bombs_planted": 7,
+ "mean_round_s": 57.5,
+ "score": [
+  6,
+  4
+ ],
+ "team0_kd": 1.16,
+ "team0_hs_pct": 75.0,
+ "team1_kd": 0.86,
+ "team1_hs_pct": 71.0,
+ "label": "baseline-dust2",
+ "recorded": "2026-12-14 21:27"
+}

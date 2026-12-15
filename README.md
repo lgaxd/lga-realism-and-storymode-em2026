@@ -33,6 +33,7 @@ Not affiliated with or endorsed by the game's developer.
 | Watched matches give Team Bond, a Coach Reading and a Video Review; simulated scrims; the IGL fills every map's playbook | ✅ |
 | A live esports crowd at LAN matches (CC0 recordings fetched by `tools/crowd/fetch_crowd.py`) | ✅ |
 | **Discipline:** rare bans (cheating, match-fixing, misconduct, doping), Permanent Leaves (injury, burnout, studies, family) and military service; never deaths | 🧪 |
+| **Play in Counter-Strike: Source:** a button on the pre-match screen starts the match in CS:Source as the player you pick, against very hard bots named after the real players (aim, reaction, aggression and buys from their attributes and roles). The bots play the teams' game plans: each CT goes to his CT Position on the map, the Ts play their strategy's tactics for the buy (rushes, defaults, splits, fakes, lurks, contact plays) with smokes, pop-flashes and a planned plant, and the economy is the team's (pistol, full, semi, force, eco). Out of fights every bot always has an intention (holding an angle, taking map control, executing, trading, retaking...), walks silently near the enemy, pre-aims corners and never stands stuck; in fights it aims, reacts and sprays by its attributes, its form on the day, fatigue and pressure. Each map's positions and grenade lineups are found in the game by the bots themselves (`python tools/css/harness.py --survey --map de_dust2`: they walk every spot and throw every lineup, and only what works is kept). MR12 (the era's MR15 with the `CsSourceEraRules` flag), half-time switch, overtime, the whole series; the maps you finish count, with their real scores and K/D. Set up once with `python tools/css/install.py` | 🧪 |
 
 ### The club and its money
 
@@ -142,6 +143,8 @@ After the first launch with the mod, edit `BepInEx\config\lga.esportsmanager2026
 - [tools/Disasm](tools/Disasm/): statically disassembles an IL2CPP method from `GameAssembly.dll` and names its call targets. Useful when a rule is compiled into native code and has no constant to change.
 
 Both only read files. Their output is derived from the game and is not committed.
+
+- [tools/css](tools/css/): the Counter-Strike: Source match server (a SourceMod plugin) and its installer, which downloads Metamod:Source and SourceMod into the game folder. `em2026_director.sp` makes the bots play the plans, on the maps' navigation meshes (`navdata.py` reads them from the game's files; `em2026_debug 1` logs its decisions); `em2026_move.sp` moves and aims them, `em2026_combat.sp` fights by the attributes. `harness.py` plays bot-only test runs and measures them against a baseline (tools/css/metrics/); `harness.py --survey` finds a map's positions and lineups in the game (tools/css/maps/), `record.py` opens a map to add some by hand. The plan is [docs/css-bots-roadmap.md](docs/css-bots-roadmap.md), the files exchanged with the mod [docs/css-match-contract.md](docs/css-match-contract.md). Metamod is switched on only while a match from the mod runs (`cstrike_win64.exe`, offline, `-insecure`).
 
 ## Credits
 

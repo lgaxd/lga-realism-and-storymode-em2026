@@ -87,6 +87,8 @@ public class Plugin : BasePlugin
             Features.Discipline.Apply(harmony);
         if (Flags.Brand.Value)
             Features.Brand.Apply(harmony);
+        if (Flags.CsSource.Value)
+            Features.CsSource.Apply(harmony);
         if (Flags.Lifestyle.Value && Flags.CeoCareer.Value)
             Features.Lifestyle.Apply(harmony);
 

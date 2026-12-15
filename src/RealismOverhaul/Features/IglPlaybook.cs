@@ -39,7 +39,7 @@ public static class IglPlaybook
     static bool IsPlaybook(StrategyData s) => s.id != null && s.id.EndsWith("_0");
 
     /// 1 aggressive, 2 defensive, 3 control: the shipped strategies' numbers.
-    static int StyleOf(DataPlayer? igl)
+    internal static int StyleOf(DataPlayer? igl)
     {
         if (igl == null) return 3;
         float A(AttributeType t) => igl.Attributes.GetValue(t);

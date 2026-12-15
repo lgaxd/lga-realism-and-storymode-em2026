@@ -108,6 +108,9 @@ public static class MapFamiliarity
         Plugin.Log.LogInfo($"[MapFamiliarity] {map} reworked: {_fam.Count} players keep {keep:P0} of their familiarity");
     }
 
+    /// A map played in Counter-Strike: Source (CsSource): familiarity on top of the map's usual growth.
+    internal static void Played(DataPlayer p, MapType map, float amount) => Grow(p, map, amount);
+
     static void Grow(DataPlayer p, MapType map, float amount)
     {
         var f = Of(p);

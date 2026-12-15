@@ -30,7 +30,7 @@ public static class DoubleMatchday
     }
 
     /// True if `teamId` already finished another match today.
-    static bool PlayedEarlierToday(string teamId, DataMatch current)
+    internal static bool PlayedEarlierToday(string teamId, DataMatch current)
     {
         var today = GlobalValues.TodayMatches;
         if (today == null) return false;

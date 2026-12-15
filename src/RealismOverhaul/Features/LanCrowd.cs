@@ -25,8 +25,28 @@ namespace RealismOverhaul.Features;
 /// effects volume (it plays through the scene's effects mixer) and Tuning/CrowdVolume.
 public static class LanCrowd
 {
-    static string Folder => Path.Combine(BepInEx.Paths.PluginPath, "RealismOverhaul", "crowd");
-    static readonly string[] Kinds = { "ambience", "cheer", "roar", "applause", "ooh", "tension" };
+    internal static string Folder => Path.Combine(BepInEx.Paths.PluginPath, "RealismOverhaul", "crowd");
+    internal static readonly string[] KindNames = { "ambience", "cheer", "roar", "applause", "ooh", "tension" };
+
+    /// The crowd of a match, for Counter-Strike: Source (CsSource): none unless it is a LAN; its
+    /// size by the event's tier (with Tuning/CrowdVolume) and the home team, if any.
+    internal static (bool Lan, float Size, string? Home) For(DataMatch match)
+    {
+        try
+        {
+            var tournament = string.IsNullOrEmpty(match.TournamentId) ? null : DataTournaments.Get(match.TournamentId);
+            if (tournament == null || !tournament.IsLan || match.Type == TypeMatch.TRAINING) return (false, 0f, null);
+            var size = tournament.Tier switch
+            {
+                TournamentType.Major => 1f, TournamentType.T1 => 0.85f, TournamentType.T2 => 0.7f,
+                TournamentType.T3 => 0.55f, _ => 0.45f,
+            } * Plugin.Flags.CrowdVolume.Value;
+            var home = SafeHome(match, match.Team1Id) ? match.Team1Id : SafeHome(match, match.Team2Id) ? match.Team2Id : null;
+            return (true, size, home);
+        }
+        catch { return (false, 0f, null); }
+    }
+    static readonly string[] Kinds = KindNames;
 
     static readonly Random Rng = new();
     static readonly Dictionary<string, List<string>> _files = new();

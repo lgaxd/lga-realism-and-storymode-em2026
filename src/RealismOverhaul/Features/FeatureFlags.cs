@@ -133,6 +133,18 @@ public class FeatureFlags(ConfigFile config)
     public ConfigEntry<bool> Brand { get; } = config.Bind("Features", "Brand", true,
         "The starters' PR sets a Pay Band that multiplies sponsor income; the club has fans (from PR, ranking, results and the era) who bring store and stream income, make players keener to sign and move the board; titles raise players' PR.");
 
+    public ConfigEntry<bool> CsSource { get; } = config.Bind("Features", "CsSource", true,
+        "A 'Play in CS:Source' button on the pre-match screen: play the match in Counter-Strike: Source as one of your players, against bots named after the real ones; the result counts (set up once with tools/css/install.py).");
+
+    public ConfigEntry<string> CsSourcePath { get; } = config.Bind("Features", "CsSourcePath", "",
+        "Folder of Counter-Strike: Source (empty: next to Esports Manager 2026 in the Steam library).");
+
+    public ConfigEntry<bool> CsSourceEraRules { get; } = config.Bind("Tuning", "CsSourceEraRules", false,
+        "Counter-Strike: Source matches with the era's rules (MR15 before CS2) instead of Esports Manager 2026's (MR12).");
+
+    public ConfigEntry<float> CsSourceBotSkill { get; } = config.Bind("Tuning", "CsSourceBotSkill", 1f,
+        new ConfigDescription("How good the Counter-Strike: Source bots are (1 = very hard, from each player's attributes; lower is easier).", new AcceptableValueRange<float>(0.5f, 1.5f)));
+
     public ConfigEntry<bool> DisciplineTest { get; } = config.Bind("Debug", "DisciplineTest", false,
         "Set to true to have one player of your main roster banned on the next day (to try Discipline); it switches itself back off.");
 

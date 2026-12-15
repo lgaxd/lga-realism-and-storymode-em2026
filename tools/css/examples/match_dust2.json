@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "id": "example-dust2",
+  "created": 0,
+  "rules": {"maxrounds": 24, "otrounds": 6, "startmoney": 800, "otmoney": 12500, "freezetime": 15, "roundtime": 1.92, "c4timer": 40},
+  "winsneeded": 1,
+  "startside": "t",
+  "human": null,
+  "maps": [{"css": "de_dust2", "em": "dust"}],
+  "teams": [
+    {
+      "name": "Northwind",
+      "igl": "Halden",
+      "style": "control",
+      "players": [
+        {"name": "Vesper", "role": "AWPer", "attributes": {"skill": 0.82, "reaction": 0.78, "rifle": 0.62, "awp": 0.88, "pistol": 0.6, "grenades": 0.5, "clutch": 0.7, "teamwork": 0.65, "creativity": 0.55, "tactic": 0.5, "vision": 0.7, "stress": 0.7, "fatigue": 0.0}},
+        {"name": "Kiro", "role": "Entry", "attributes": {"skill": 0.78, "reaction": 0.84, "rifle": 0.8, "awp": 0.3, "pistol": 0.72, "grenades": 0.55, "clutch": 0.5, "teamwork": 0.6, "creativity": 0.65, "tactic": 0.45, "vision": 0.55, "stress": 0.6, "fatigue": 0.0}},
+        {"name": "Halden", "role": "Support", "attributes": {"skill": 0.66, "reaction": 0.6, "rifle": 0.66, "awp": 0.35, "pistol": 0.55, "grenades": 0.85, "clutch": 0.55, "teamwork": 0.85, "creativity": 0.6, "tactic": 0.9, "vision": 0.8, "stress": 0.75, "fatigue": 0.0}},
+        {"name": "Moro", "role": "Lurker", "attributes": {"skill": 0.74, "reaction": 0.7, "rifle": 0.75, "awp": 0.4, "pistol": 0.65, "grenades": 0.6, "clutch": 0.8, "teamwork": 0.5, "creativity": 0.75, "tactic": 0.6, "vision": 0.75, "stress": 0.8, "fatigue": 0.0}},
+        {"name": "Tarn", "role": "Anchor", "attributes": {"skill": 0.7, "reaction": 0.66, "rifle": 0.72, "awp": 0.45, "pistol": 0.6, "grenades": 0.65, "clutch": 0.6, "teamwork": 0.75, "creativity": 0.45, "tactic": 0.55, "vision": 0.6, "stress": 0.65, "fatigue": 0.0}}
+      ],
+      "plans": [
+        {
+          "ctpos": {"Vesper": "AWP", "Kiro": "Mid", "Halden": "B-site", "Moro": "Short", "Tarn": "A-site"},
+          "t": {
+            "strategy": "Example T",
+            "pistol": [
+              {"name": "Pistol B Rush", "start": ["toB"], "rules": ["basic_t_doNotWaitSmoke", "early_t_rushB", "bomb_t_allHoldPoint"]},
+              {"name": "Pistol Default", "start": ["customStart"], "rules": ["early_t_holdPositions", "mid_t_checkEnemy", "late_t_engageA", "late_t_groupTogether"]}
+            ],
+            "full": [
+              {"name": "A Split", "start": ["toA"], "rules": ["early_t_holdPositions", "mid_t_splitA", "late_t_engageA", "bomb_t_someHoldPoint"]},
+              {"name": "Default Late B", "start": ["customStart"], "rules": ["basic_t_lurkPlay", "early_t_holdPositions", "mid_t_checkEnemy", "late_t_engageB", "late_t_groupTogether"]},
+              {"name": "Fake A Hit B", "start": ["customStart"], "rules": ["early_t_holdPositions", "mid_t_fakeA", "late_t_engageB"]},
+              {"name": "Mid Contact", "start": ["toAB"], "rules": ["basic_t_contactPlay", "early_t_fastMid", "mid_t_pushPositions"]}
+            ],
+            "semi": [
+              {"name": "B Execute", "start": ["toB"], "rules": ["early_t_pushPositions", "late_t_engageB", "late_t_groupTogether"]}
+            ],
+            "force": [
+              {"name": "Force A Rush", "start": ["toA"], "rules": ["basic_t_doNotWaitSmoke", "early_t_rushA"]}
+            ],
+            "eco": [
+              {"name": "Eco Stack B", "start": ["toB"], "rules": ["basic_t_zeroBuy", "basic_t_contactPlay", "late_t_engageB", "late_t_groupTogether"]}
+            ]
+          },
+          "ct": {
+            "strategy": "Example CT",
+            "pistol": [
+              {"name": "Pistol 2-1-2", "start": ["customStart"], "rules": ["early_ct_holdPositions", "mid_ct_allowRotate", "late_ct_holdPositions"]}
+            ],
+            "full": [
+              {"name": "Standard 2-1-2", "start": ["customStart"], "rules": ["early_ct_holdPositions", "mid_ct_allowRotate", "late_ct_holdPositions"]},
+              {"name": "Mid Push", "start": ["customStart"], "rules": ["early_ct_pushPositions", "mid_ct_allowRotate", "late_ct_holdPositions"]},
+              {"name": "A Stack", "start": ["toA"], "rules": ["early_ct_holdPositions", "mid_ct_stackA", "late_ct_stackOnPossiblePoint"]}
+            ],
+            "semi": [
+              {"name": "Passive Hold", "start": ["customStart"], "rules": ["early_ct_holdPositions", "mid_ct_allowRotate", "late_ct_holdPositions"]}
+            ],
+            "force": [
+              {"name": "Aggressive Mid", "start": ["customStart"], "rules": ["early_ct_agressivePush", "mid_ct_allowRotate"]}
+            ],
+            "eco": [
+              {"name": "B Eco Stack", "start": ["toB"], "rules": ["basic_ct_zeroBuy", "early_ct_holdPositions", "mid_ct_stackB"]}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Ironvale",
+      "igl": "Brask",
+      "style": "aggressive",
+      "players": [
+        {"name": "Solen", "role": "AWPer", "attributes": {"skill": 0.8, "reaction": 0.8, "rifle": 0.6, "awp": 0.85, "pistol": 0.65, "grenades": 0.45, "clutch": 0.65, "teamwork": 0.6, "creativity": 0.6, "tactic": 0.45, "vision": 0.7, "stress": 0.65, "fatigue": 0.0}},
+        {"name": "Ruk", "role": "Entry", "attributes": {"skill": 0.8, "reaction": 0.86, "rifle": 0.82, "awp": 0.3, "pistol": 0.7, "grenades": 0.5, "clutch": 0.45, "teamwork": 0.6, "creativity": 0.7, "tactic": 0.4, "vision": 0.5, "stress": 0.55, "fatigue": 0.0}},
+        {"name": "Brask", "role": "Trader", "attributes": {"skill": 0.7, "reaction": 0.68, "rifle": 0.74, "awp": 0.35, "pistol": 0.6, "grenades": 0.7, "clutch": 0.6, "teamwork": 0.8, "creativity": 0.55, "tactic": 0.85, "vision": 0.75, "stress": 0.7, "fatigue": 0.0}},
+        {"name": "Ilse", "role": "Support", "attributes": {"skill": 0.68, "reaction": 0.62, "rifle": 0.68, "awp": 0.3, "pistol": 0.58, "grenades": 0.88, "clutch": 0.5, "teamwork": 0.85, "creativity": 0.5, "tactic": 0.6, "vision": 0.7, "stress": 0.7, "fatigue": 0.0}},
+        {"name": "Dovar", "role": "Lurker", "attributes": {"skill": 0.74, "reaction": 0.72, "rifle": 0.76, "awp": 0.45, "pistol": 0.66, "grenades": 0.55, "clutch": 0.78, "teamwork": 0.5, "creativity": 0.72, "tactic": 0.55, "vision": 0.72, "stress": 0.78, "fatigue": 0.0}}
+      ],
+      "plans": [
+        {
+          "ctpos": {"Solen": "AWP", "Ruk": "Short", "Brask": "Mid", "Ilse": "B-site", "Dovar": "A-site"},
+          "t": {
+            "strategy": "Example T",
+            "pistol": [
+              {"name": "Pistol A Long", "start": ["toA"], "rules": ["early_t_pushPositions", "late_t_engageA", "late_t_groupTogether"]}
+            ],
+            "full": [
+              {"name": "B Split", "start": ["toB"], "rules": ["early_t_holdPositions", "mid_t_splitB", "late_t_engageB"]},
+              {"name": "A Execute", "start": ["toA"], "rules": ["early_t_pushPositions", "late_t_engageA", "late_t_groupTogether"]},
+              {"name": "Fake B Hit A", "start": ["customStart"], "rules": ["early_t_holdPositions", "mid_t_fakeB", "late_t_engageA"]}
+            ],
+            "semi": [
+              {"name": "A Short Contact", "start": ["toA"], "rules": ["basic_t_contactPlay", "mid_t_pushPositions", "late_t_engageA"]}
+            ],
+            "force": [
+              {"name": "Force B Rush", "start": ["toB"], "rules": ["basic_t_doNotWaitSmoke", "early_t_rushB"]}
+            ],
+            "eco": [
+              {"name": "Eco A Stack", "start": ["toA"], "rules": ["basic_t_zeroBuy", "late_t_engageA", "late_t_groupTogether"]}
+            ]
+          },
+          "ct": {
+            "strategy": "Example CT",
+            "pistol": [
+              {"name": "Pistol Standard", "start": ["customStart"], "rules": ["early_ct_holdPositions", "mid_ct_allowRotate"]}
+            ],
+            "full": [
+              {"name": "Standard", "start": ["customStart"], "rules": ["early_ct_holdPositions", "mid_ct_allowRotate", "late_ct_holdPositions"]},
+              {"name": "B Stack", "start": ["toB"], "rules": ["early_ct_holdPositions", "mid_ct_stackB", "late_ct_stackOnPossiblePoint"]},
+              {"name": "Long Push", "start": ["customStart"], "rules": ["early_ct_agressivePush", "mid_ct_allowRotate"]}
+            ],
+            "semi": [
+              {"name": "Passive", "start": ["customStart"], "rules": ["early_ct_holdPositions", "mid_ct_allowRotate"]}
+            ],
+            "force": [
+              {"name": "Mid Aggression", "start": ["customStart"], "rules": ["early_ct_pushPositions", "mid_ct_allowRotate"]}
+            ],
+            "eco": [
+              {"name": "A Eco Stack", "start": ["toA"], "rules": ["basic_ct_zeroBuy", "early_ct_holdPositions", "mid_ct_stackA"]}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
