@@ -63,6 +63,7 @@ Not affiliated with or endorsed by the game's developer.
 | Game Updates on their real dates: game versions (1.6 → CS:GO → CS2), map pools and reworks, balance patches that change what counts in a match | ✅ |
 | Real players debut on their real dates; the invented clans of 2000–2001 break up in 2002 | ✅ |
 | After the last year of history, invented events of the same kinds keep the career going | ✅ |
+| Bans in force on the start date: Valve-banned players sit out every Major until the ban ends, and signing a player with a ban on record costs integrity (a match-fixer also draws the Fraud Watch) | 🧪 |
 
 Story Mode start packs are built locally with [tools/storydata/](tools/storydata/) (`snapshot.py --install`) from archived pages; the raw cache, logos and photos stay on your machine and are never committed.
 

@@ -1101,6 +1101,62 @@ def spearman(xs: list[float], ys: list[float]) -> float:
     return cov / var if var else 0.0
 
 
+def _ban_day(text: str | None, end: bool) -> dt.date | None:
+    """'2012', '2011-09' or '2011-09-14' as a day; a bare year or month counts from its middle."""
+    if not text or text == "permanent":
+        return None
+    parts = [int(x) for x in text.split("-")]
+    if len(parts) == 1:
+        return dt.date(parts[0], 7, 1) if end else dt.date(parts[0], 1, 1)
+    if len(parts) == 2:
+        return dt.date(parts[0], parts[1], 15) if end else dt.date(parts[0], parts[1], 1)
+    return dt.date(*parts)
+
+
+def active_bans(world: dict, at_date: dt.date) -> list[dict]:
+    """Bans in force on the world's date (events.py's list), as historical facts for the pack.
+
+    Each is matched to a player of the pack by wiki page, or by nick for players without one.
+    A ban with no end ('Indefinite') is taken to last a year. Bans that start later are not
+    included: the future is the player's to change (no forced moves)."""
+    src = OUT / "events.generated.json"
+    if not src.exists():
+        print("no events.generated.json (run events.py): no historical bans in the pack")
+        return []
+    by_page, by_nick = {}, {}
+    for r in world["players"]:
+        if r.get("Liquipedia"):
+            by_page[archive.title_of(r["Liquipedia"]).lower()] = r
+        else:
+            by_nick.setdefault(r["Nick"].lower(), r)
+    found: dict[str, dict] = {}
+    for b in json.loads(src.read_text(encoding="utf-8")):
+        if b.get("type") != "ban" or not b.get("date"):
+            continue
+        since = _ban_day(b["date"], False)
+        if since is None or since > at_date:
+            continue
+        until = b.get("until")
+        end = None if until == "permanent" else _ban_day(until, True) if until else dt.date(since.year + 1, since.month, 1)
+        if end is not None and end <= at_date:
+            continue
+        row = by_page.get((b.get("page") or "").lower()) if b.get("page") else None
+        if row is None:
+            # A nick alone is common to many players: only when the team agrees too.
+            row = by_nick.get((b.get("player") or "").lower())
+            if row is not None and (b.get("team") or "").lower() != (row.get("Team") or "").lower():
+                row = None
+        if row is None:
+            continue
+        entry = {"id": row["Id"], "nick": row["Nick"], "since": since.isoformat(),
+                 "until": "permanent" if end is None else end.isoformat(),
+                 "reason": b.get("reason") or "", "issuer": b.get("issuer") or ""}
+        old = found.get(row["Id"])
+        if old is None or old["until"] != "permanent" and (entry["until"] == "permanent" or entry["until"] > old["until"]):
+            found[row["Id"]] = entry
+    return sorted(found.values(), key=lambda e: e["nick"].lower())
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("date", help="world date, YYYY-MM-DD")
@@ -1126,11 +1182,15 @@ def main() -> None:
     (out / "roster_order.json").write_text(json.dumps(world["order"], ensure_ascii=False), encoding="utf-8")
     # The invented clans, which break up once the real scene has grown (StoryClans.cs).
     (out / "invented_teams.json").write_text(json.dumps(world.get("invented_teams", []), ensure_ascii=False), encoding="utf-8")
+    # Bans in force on the start date (StoryMode: Discipline applies them when the career starts).
+    bans = active_bans(world, dt.date.fromisoformat(args.date))
+    (out / "bans.json").write_text(json.dumps(bans, ensure_ascii=False, indent=1), encoding="utf-8")
     for name in ("Tournaments.csv", "Sponsors.csv"):
         (out / name).write_bytes((args.reference / name).read_bytes())
 
     lines = [f"world on {args.date}: {len(world['teams'])} teams, {len(world['players'])} players, {len(world['staff'])} coaches",
              f"archive: {len(arc.tournaments)} tournaments, {len(arc.teams)} teams, {len(arc.players)} player pages"]
+    lines.append(f"bans in force: {len(bans)}" + (f" ({', '.join(b['nick'] for b in bans[:12])}{', ...' if len(bans) > 12 else ''})" if bans else ""))
     lines += [f"  {t['Rating']:>2} {t['ERS']:>5}  {t['Name']}  ({', '.join(world['order'][t['Nick']][:5])})" for t in world["teams"][:25]]
     if args.calibrate:
         pairs = []

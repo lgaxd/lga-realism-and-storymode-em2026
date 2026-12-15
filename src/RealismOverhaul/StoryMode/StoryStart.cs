@@ -37,6 +37,8 @@ public static class StoryStart
         harmony.PatchAll(typeof(StoryDebuts));
         StoryClans.Register();
         harmony.PatchAll(typeof(StoryClans));
+        StoryBans.Register();
+        harmony.PatchAll(typeof(StoryBans));
         StoryHistory.Apply(harmony);
         StoryLogos.RemoveCopies();
         ClassInjector.RegisterTypeInIl2Cpp<StoryLoaderBehaviour>();

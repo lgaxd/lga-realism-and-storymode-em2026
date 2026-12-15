@@ -62,6 +62,14 @@ public static partial class Lifestyle
         if (board != 0) CeoCareer.Nudge(board, text);
     }
 
+    /// The club signed a player with a ban on record (StoryMode/StoryBans.cs).
+    internal static void Stain(int integrity, int fraud)
+    {
+        if (!_started) return;
+        Integrity_(integrity);
+        Suspicion(fraud);
+    }
+
     static void Integrity_(int delta) => _integrity = Math.Clamp(_integrity + delta, 0, 100);
 
     static void Suspicion(int delta) => _fraud = Math.Clamp(_fraud + delta, 0, 100);
