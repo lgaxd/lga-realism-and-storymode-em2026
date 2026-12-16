@@ -129,6 +129,8 @@ int g_tmpPath[MAX_ROUTE];
 bool g_mapReady;
 int g_sitePlace[2], g_siteArea[2], g_tSpawnArea, g_ctSpawnArea;
 float g_siteCenter[2][3], g_ctEntryPos[2][3], g_tSpawn[3], g_ctSpawn[3];
+// How far from its middle a site reaches: some maps name half the map after a site (de_train).
+float g_siteRadius[2] = { 1.0e9, 1.0e9 };
 // Where the bomb can go down on each site: the areas inside its func_bomb_target, nearest its middle first.
 #define MAX_PLANT 32
 int g_plantArea[2][MAX_PLANT], g_plantCount[2];
@@ -154,7 +156,12 @@ int g_plantTry[MAXPLAYERS + 1]; // the carrier's tries for a plant spot this rou
 float g_plantStartAt[MAXPLAYERS + 1]; // when it started planting where it stands (0: not planting)
 // The areas each bot got stuck at this round: every route it takes goes round them.
 #define MAX_BLOCKED 6
-int g_blocked[MAXPLAYERS + 1][MAX_BLOCKED], g_blockedCount[MAXPLAYERS + 1];
+int g_blocked[MAXPLAYERS + 1][MAX_BLOCKED], g_blockedFrom[MAXPLAYERS + 1][MAX_BLOCKED], g_blockedCount[MAXPLAYERS + 1];
+// Steps from one area to the next that a bot gave up on (a railing or a gap the mesh doesn't show):
+// every route avoids them for the rest of the map.
+#define MAX_BAD_LINKS 64
+int g_badFrom[MAX_BAD_LINKS], g_badTo[MAX_BAD_LINKS], g_badCount;
+bool g_hasBadLink[MAX_AREAS];
 bool g_holdLookFixed[MAXPLAYERS + 1];
 float g_engagedUntil[MAXPLAYERS + 1], g_nextSense[MAXPLAYERS + 1], g_startAt[MAXPLAYERS + 1];
 float g_lastPos[MAXPLAYERS + 1][3], g_nextStuck[MAXPLAYERS + 1], g_deadline[MAXPLAYERS + 1];
@@ -184,6 +191,8 @@ int g_buy[2];                 // by team (0 A, 1 B)
 int g_tFlags, g_ctFlags, g_tTarget;
 bool g_tExecuted, g_tFaked, g_ctStacked, g_ctLateStacked, g_ctRotated[2];
 float g_tExecAt, g_contactTime[2];
+// What the CTs hear of each site (a teammate falling there, the Ts' shots): it fades in seconds.
+float g_siteThreat[2], g_shotNoted[MAXPLAYERS + 1];
 char g_tTactic[64], g_ctTactic[64];
 char g_lastTactic[2][2][64];  // by team and side, not twice in a row
 int g_lossStreak[2];
@@ -220,6 +229,8 @@ void Director_MapStart()
 	char map[64];
 	GetCurrentMap(map, sizeof(map));
 	g_navOk = LoadNav(map);
+	g_badCount = 0;
+	for (int a = 0; a < MAX_AREAS; a++) g_hasBadLink[a] = false;
 	if (!g_navOk) LogMessage("[EM2026] no navigation data for %s: the game's own bots play it", map);
 	for (int c = 1; c <= MaxClients; c++) ResetBot(c);
 	if (g_navOk) CreateTimer(2.0, Timer_AnalyseMap, _, TIMER_FLAG_NO_MAPCHANGE);
@@ -290,6 +301,26 @@ int PlaceIndex(const char[] name)
 }
 
 float AreaDist(int a, int b) { return GetVectorDistance(g_areaPos[a], g_areaPos[b]); }
+
+bool BadLink(int from, int to)
+{
+	for (int k = 0; k < g_badCount; k++) if (g_badFrom[k] == from && g_badTo[k] == to) return true;
+	return false;
+}
+
+void AddBadLink(int from, int to)
+{
+	if (from < 0 || to < 0 || from == to || BadLink(from, to) || g_badCount >= MAX_BAD_LINKS) return;
+	g_badFrom[g_badCount] = from;
+	g_badTo[g_badCount] = to;
+	g_badCount++;
+	g_hasBadLink[from] = true;
+	Debug("the step from %.0f %.0f %.0f to %.0f %.0f %.0f is avoided from now on", g_areaPos[from][0], g_areaPos[from][1], g_areaPos[from][2],
+		g_areaPos[to][0], g_areaPos[to][1], g_areaPos[to][2]);
+}
+
+// An area less than 30 units across one way: a player (32 wide) barely fits.
+bool Narrow(int a) { return g_areaMax[a][0] - g_areaMin[a][0] < 30.0 || g_areaMax[a][1] - g_areaMin[a][1] < 30.0; }
 
 int AreaAt(const float pos[3])
 {
@@ -383,6 +414,9 @@ int FindPath(int from, int to, int[] path, int maxLen, bool penalised)
 			float step = AreaDist(cur, nb);
 			if (penalised) step += g_extra[nb];
 			if (g_areaFlags[nb] & 2) step += 800.0;   // a jump: a box hop the bots often miss; the floor unless it is much longer
+			if (g_areaFlags[nb] & 1) step += 400.0;   // a crawl (under de_train's cars): slow, and the bots get caught in it
+			if (Narrow(nb)) step *= 3.0;               // a gap narrower than a player (between de_train's cars): they get wedged
+			if (g_hasBadLink[cur] && BadLink(cur, nb)) step += 5000.0;
 			float g = g_gScore[cur] + step;
 			if (g_visit[nb] != g_stamp || g < g_gScore[nb])
 			{
@@ -437,7 +471,13 @@ void BuildRoute(int r, int from, int to, bool penalised)
 	g_routeEntry[r] = g_routeLen[r] - 1;
 	for (int s = 0; s < 2; s++)
 		for (int i = 0; i < g_routeLen[r]; i++)
-			if (g_areaPlace[g_route[r][i]] == g_sitePlace[s] && g_sitePlace[s] != 0) { if (i < g_routeEntry[r]) g_routeEntry[r] = i; break; }
+			if (InSite(g_route[r][i], s)) { if (i < g_routeEntry[r]) g_routeEntry[r] = i; break; }
+}
+
+// Is area `a` part of site `s`: its place, not too far from the bomb zone.
+bool InSite(int a, int s)
+{
+	return g_sitePlace[s] != 0 && g_areaPlace[a] == g_sitePlace[s] && Dist2D(g_areaPos[a], g_siteCenter[s]) < g_siteRadius[s];
 }
 
 float RouteLength(int r) { return g_routeLen[r] > 0 ? g_routeCum[r][g_routeLen[r] - 1] : 0.0; }
@@ -478,7 +518,7 @@ public Action Timer_AnalyseMap(Handle timer)
 // and joined to the floor around it by an area it can walk to.
 bool StandArea(int a)
 {
-	if ((g_areaFlags[a] & 11) != 0) return false;
+	if ((g_areaFlags[a] & 11) != 0 || Narrow(a)) return false;
 	for (int k = 0; k < g_linkCount[a]; k++)
 	{
 		int b = g_link[a][k];
@@ -509,6 +549,13 @@ bool AnalyseMap()
 		}
 	}
 	FindPlantAreas();
+	// The middle of the site is its bomb zone's (a place can be much bigger than the site).
+	for (int s = 0; s < 2; s++)
+	{
+		if (g_plantCount[s] == 0) continue;
+		g_siteArea[s] = g_plantArea[s][0];
+		g_siteCenter[s] = g_areaPos[g_siteArea[s]];
+	}
 	g_tSpawnArea = SpawnArea("info_player_terrorist", g_tSpawn);
 	g_ctSpawnArea = SpawnArea("info_player_counterterrorist", g_ctSpawn);
 	if (g_tSpawnArea < 0 || g_ctSpawnArea < 0) return false;
@@ -528,7 +575,7 @@ bool AnalyseMap()
 	{
 		int n = FindPath(g_ctSpawnArea, g_siteArea[s], path, MAX_ROUTE, false);
 		int entry = n - 1;
-		for (int i = 0; i < n; i++) if (g_areaPlace[path[i]] == g_sitePlace[s]) { entry = i; break; }
+		for (int i = 0; i < n; i++) if (InSite(path[i], s)) { entry = i; break; }
 		int at = entry - 2 < 0 ? 0 : entry - 2;
 		g_ctEntryPos[s] = g_areaPos[path[at]];
 	}
@@ -1172,6 +1219,9 @@ void PlanRound()
 	g_ctRotated[1] = false;
 	g_contactTime[0] = 0.0;
 	g_contactTime[1] = 0.0;
+	g_siteThreat[0] = 0.0;
+	g_siteThreat[1] = 0.0;
+	for (int c = 0; c <= MaxClients; c++) g_shotNoted[c] = 0.0;
 
 	// The T side's target and timing.
 	int f = g_tFlags;
@@ -1477,15 +1527,18 @@ public Action Timer_Director(Handle timer)
 		int site = g_contactTime[0] >= g_contactTime[1] ? 0 : 1;
 		if (g_contactTime[0] > 0.0 || g_contactTime[1] > 0.0) Rotate(site, 2);
 	}
-	// CT: Ts on a site: the others come (always when it's three or more).
+	// CT: Ts on a site (seen, or heard: a teammate falling there, their shots): the others come.
 	for (int s = 0; s < 2; s++)
 	{
+		g_siteThreat[s] *= 0.93;   // half of it gone in ~5 s
 		if (g_ctRotated[s]) continue;
 		int seen = TsNear(s, 1100.0);
-		if (seen >= 3 || (seen >= 1 && (g_ctFlags & R_CT_ROTATE) && now - g_contactTime[s] < 3.0))
+		float threat = g_siteThreat[s] + float(seen);
+		if (seen >= 2 || threat >= 3.0 || (seen >= 1 && (g_ctFlags & R_CT_ROTATE) && now - g_contactTime[s] < 3.0))
 		{
 			g_ctRotated[s] = true;
-			Rotate(s, seen >= 3 ? 3 : 2);
+			Debug("CT rotation to %s: %d T seen, threat %.1f", s == 0 ? "A" : "B", seen, g_siteThreat[s]);
+			Rotate(s, seen >= 3 || threat >= 5.0 ? 3 : 2);
 		}
 	}
 	// A CT pushing early falls back to his spot.
@@ -1524,6 +1577,14 @@ bool SeenByCT(int t)
 		if (!TR_DidHit()) return true;
 	}
 	return false;
+}
+
+// Something heard near a site, for the CTs: `amount` more of threat on the nearest site.
+void SiteThreat(const float at[3], float amount)
+{
+	for (int s = 0; s < 2; s++)
+		if (GetVectorDistance(at, g_siteCenter[s]) < 1300.0 && GetVectorDistance(at, g_siteCenter[s]) <= GetVectorDistance(at, g_siteCenter[1 - s]))
+			g_siteThreat[s] += amount;
 }
 
 // `count` CT bots not already there go to the site (the anchor of the other site stays).
@@ -1728,6 +1789,8 @@ void MindTheBomb(float now)
 void FindPlantAreas()
 {
 	g_plantCount[0] = 0;
+	g_siteRadius[0] = 1.0e9;
+	g_siteRadius[1] = 1.0e9;
 	g_plantCount[1] = 0;
 	float zMin[4][3], zMax[4][3];
 	int zones = 0, e = -1;
@@ -1753,6 +1816,8 @@ void FindPlantAreas()
 			float d = GetVectorDistance(m, g_siteCenter[s]);
 			if (d < best) { best = d; z = k; mid = m; }
 		}
+		float half = 0.5 * SquareRoot(Pow(zMax[z][0] - zMin[z][0], 2.0) + Pow(zMax[z][1] - zMin[z][1], 2.0));
+		g_siteRadius[s] = half + 500.0 > 1100.0 ? half + 500.0 : 1100.0;
 		// Inside the zone (a margin off its edges), sorted by distance to its middle.
 		float dist[MAX_PLANT];
 		for (int a = 0; a < g_areaCount; a++)

@@ -18,6 +18,7 @@ namespace RealismOverhaul.Features;
 /// - The bots (cstrike/custom/em2026/botprofile.db) are very hard and follow the players: Skill
 ///   and Reaction set their aim and reaction time, the role sets how aggressive they are and how
 ///   much they stick with the team, and what they buy (the AWPer the AWP, the others rifles).
+///   Their pictures on the scoreboard are their team's logo (WriteLogos).
 /// - The match server is a SourceMod plugin (tools/css/em2026.sp, installed with
 ///   tools/css/install.py): MR15 (MR12 from CS2), side switch at half time, MR3 overtime, the
 ///   next map of the series, and a result file after every round.
@@ -261,7 +262,9 @@ public static class CsSource
             var botDir = Path.Combine(Cstrike, "custom", "em2026");
             Directory.CreateDirectory(botDir);
             File.WriteAllText(Path.Combine(botDir, "botprofile.db"), BotProfiles(rosters.SelectMany(r => r.Five).Where(x => x.P.Id != me.Id)), new UTF8Encoding(false));
-            File.WriteAllText(Path.Combine(DataDir, "match.json"), MatchFile(s, rosters, humanTeam, human), new UTF8Encoding(false));
+            var matchJson = MatchFile(s, rosters, humanTeam, human);
+            File.WriteAllText(Path.Combine(DataDir, "match.json"), matchJson, new UTF8Encoding(false));
+            WriteLogos(popup, match, botDir, (string?)JsonNode.Parse(matchJson)?["startside"] == "ct");
             foreach (var old in new[] { "result.json", "result.txt", "match.txt" })
                 if (File.Exists(Path.Combine(DataDir, old))) File.Delete(Path.Combine(DataDir, old));
             SwitchLoader(true);
@@ -278,6 +281,105 @@ public static class CsSource
             SwitchLoader(false);
             _session = null;
         }
+    }
+
+    // ------------------------------------------------------------------ the bots' pictures
+
+    /// Counter-Strike: Source shows a player without a Steam picture (every bot) with its side's
+    /// default picture: materials/vgui/avatar_default_64 for a CT, avatar_default-t_64 for a T.
+    /// Each team's logo, as the pre-match screen shows it, replaces them (in custom/em2026, gone
+    /// with the match). em2026_team0/1_64 keep both logos: the plugin puts them back on the right
+    /// side when the sides change (half time, the next map).
+    static void WriteLogos(PopupStartDebugMatch popup, DataMatch match, string botDir, bool team0Ct)
+    {
+        var dir = Path.Combine(botDir, "materials", "vgui");
+        Directory.CreateDirectory(dir);
+        var loaders = new[] { popup._logo1ImgLoader, popup._logo2ImgLoader };
+        var ids = new[] { match.Team1Id, match.Team2Id };
+        for (var i = 0; i < 2; i++)
+        {
+            try
+            {
+                // The loader showing this team (the popup's first logo is normally team 1).
+                var loader = loaders.FirstOrDefault(l => l != null && l._lastId == ids[i]) ?? loaders[i];
+                var sprite = loader?._logo?.sprite;
+                if (sprite == null)
+                {
+                    Plugin.Log.LogWarning($"[CsSource] no logo on the pre-match screen for team {i + 1}: the bots keep the game's pictures");
+                    continue;
+                }
+                var vtf = Vtf(sprite);
+                File.WriteAllBytes(Path.Combine(dir, $"em2026_team{i}_64.vtf"), vtf);
+                var ct = (i == 0) == team0Ct;
+                File.WriteAllBytes(Path.Combine(dir, ct ? "avatar_default_64.vtf" : "avatar_default-t_64.vtf"), vtf);
+            }
+            catch (Exception e) { Plugin.Log.LogWarning($"[CsSource] logo of team {i + 1}: {e.Message}"); }
+        }
+    }
+
+    /// A sprite as a 64x64 Valve texture (VTF 7.2, BGRA8888, one mip, alpha kept), centred with its
+    /// proportions.
+    static byte[] Vtf(Sprite sprite)
+    {
+        const int size = 64;
+        var tex = sprite.texture;
+        var r = sprite.textureRect;
+        int w = size, h = size;
+        if (r.width >= r.height) h = Math.Max(1, (int)Math.Round(size * r.height / r.width));
+        else w = Math.Max(1, (int)Math.Round(size * r.width / r.height));
+        // Down in halves: one bilinear step from a big logo would alias.
+        int cw = Math.Min((int)r.width, w * 8), ch = Math.Min((int)r.height, h * 8);
+        var cur = RenderTexture.GetTemporary(Math.Max(cw, 1), Math.Max(ch, 1), 0, RenderTextureFormat.ARGB32);
+        cur.filterMode = FilterMode.Bilinear;
+        Graphics.Blit(tex, cur, new Vector2(r.width / tex.width, r.height / tex.height), new Vector2(r.x / tex.width, r.y / tex.height));
+        while (cw > w * 2 || ch > h * 2)
+        {
+            cw = Math.Max(w, cw / 2);
+            ch = Math.Max(h, ch / 2);
+            var next = RenderTexture.GetTemporary(cw, ch, 0, RenderTextureFormat.ARGB32);
+            next.filterMode = FilterMode.Bilinear;
+            Graphics.Blit(cur, next);
+            RenderTexture.ReleaseTemporary(cur);
+            cur = next;
+        }
+        var final = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
+        Graphics.Blit(cur, final);
+        RenderTexture.ReleaseTemporary(cur);
+        var prev = RenderTexture.active;
+        RenderTexture.active = final;
+        var read = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        read.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+        read.Apply();
+        RenderTexture.active = prev;
+        RenderTexture.ReleaseTemporary(final);
+        var px = read.GetPixels32();
+        UnityEngine.Object.Destroy(read);
+
+        var vtf = new byte[80 + size * size * 4];
+        void U32(int at, uint v) => BitConverter.GetBytes(v).CopyTo(vtf, at);
+        void F32(int at, float v) => BitConverter.GetBytes(v).CopyTo(vtf, at);
+        void U16(int at, ushort v) => BitConverter.GetBytes(v).CopyTo(vtf, at);
+        Encoding.ASCII.GetBytes("VTF").CopyTo(vtf, 0);
+        U32(4, 7); U32(8, 2); U32(12, 80);
+        U16(16, size); U16(18, size);
+        U32(20, 0x2000 | 0x100 | 0x200 | 0x4 | 0x8); // eight-bit alpha, no mips, no LOD, clamp S and T
+        U16(24, 1); U16(26, 0);                    // one frame
+        F32(32, 0.5f); F32(36, 0.5f); F32(40, 0.5f); // reflectivity
+        F32(48, 1f);                               // bump scale
+        U32(52, 12);                               // BGRA8888
+        vtf[56] = 1;                               // one mip
+        U32(57, 0xFFFFFFFF);                       // no low-res image
+        U16(63, 1);                                // depth
+        // Unity's rows go up from the bottom; a VTF's go down from the top.
+        int ox = (size - w) / 2, oy = (size - h) / 2;
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+            {
+                var c = px[(h - 1 - y) * w + x];
+                var at = 80 + ((oy + y) * size + ox + x) * 4;
+                vtf[at] = c.b; vtf[at + 1] = c.g; vtf[at + 2] = c.r; vtf[at + 3] = c.a;
+            }
+        return vtf;
     }
 
     /// The map of the series on Counter-Strike: Source: the same map, a community version of it

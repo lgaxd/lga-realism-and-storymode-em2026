@@ -5,7 +5,8 @@
 // director) and a motor task that carries it out:
 //   - GO: along its route on the navigation mesh, steering to the furthest point of the route it
 //     can walk to in a straight line; jumping only where the mesh says so or over a low obstacle,
-//     crouching where it must; walking (silent) near the enemy unless the plan runs;
+//     crouching where it must; walking (silent) near the enemy unless the plan runs; the knife out
+//     on a long run with nobody around; round a teammate in the way, or slower behind one;
 //   - HOLD: still, aiming where an enemy would come from;
 //   - PLANT / DEFUSE: the bomb.
 // The view turns at a human speed: on the move it pre-aims the furthest point of the route it can
@@ -37,6 +38,13 @@ float g_backTo[MAXPLAYERS + 1][3], g_backUntil[MAXPLAYERS + 1];
 float g_holdCheck[MAXPLAYERS + 1];
 // Holding: now and then a short step aside and, the next time, back (a player is never stock-still).
 float g_shuffleAt[MAXPLAYERS + 1], g_shuffleUntil[MAXPLAYERS + 1], g_shuffleSide[MAXPLAYERS + 1];
+// A teammate in the way: pass him on one side (-1 right, 1 left), or slow down behind him.
+float g_avoidSide[MAXPLAYERS + 1];
+bool g_avoidSlow[MAXPLAYERS + 1];
+// Running with the knife out (far from any enemy, a long way to go).
+bool g_knife[MAXPLAYERS + 1];
+// An enemy seen out of the field of view (a defuser heard): the bot turns to him.
+int g_faceEnemy[MAXPLAYERS + 1];
 bool g_holdScan[MAXPLAYERS + 1];
 
 void Portal(int a, int b, float out[3])
@@ -363,18 +371,23 @@ void HoldAim(int c, const float pos[3], float aim[3])
 	g_holdLookFixed[c] = true;
 	float eye[3], hit[3];
 	GetClientEyePosition(c, eye);
+	// At head height where an enemy would stand (it may be on another floor than the bot).
 	aim = g_look[c];
-	aim[2] = pos[2] + EYE_HEIGHT;
+	aim[2] += EYE_HEIGHT - 8.0;
 	if (!g_holdScan[c])
 	{
 		TR_TraceRayFilter(eye, aim, MASK_SOLID, RayType_EndPoint, TraceNoPlayers);
 		TR_GetEndPosition(hit);
-		if (!TR_DidHit() || GetVectorDistance(eye, hit) > 96.0) { g_holdLook[c] = aim; return; }
+		float far = GetVectorDistance(eye, aim), seen = GetVectorDistance(eye, hit);
+		// The angle is open, or blocked only close to the point it watches (a doorway's edge).
+		if (!TR_DidHit() || seen > 400.0 || seen > far * 0.8) { g_holdLook[c] = aim; return; }
 	}
 	g_holdScan[c] = false;
-	// A wall: the longest sight among sixteen directions, the enemy's way counting more.
+	// A wall: the longest sight among sixteen directions, the way it was told to watch counting
+	// more (else the enemy's side).
 	float enemy[3];
 	enemy = GetClientTeam(c) == CS_TEAM_CT ? g_tSpawn : g_ctSpawn;
+	if (Dist2D(g_look[c], pos) > 64.0) enemy = g_look[c];
 	float toward = ArcTangent2(enemy[1] - pos[1], enemy[0] - pos[0]);
 	float best = -1.0;
 	for (int k = 0; k < 16; k++)
@@ -392,24 +405,100 @@ void HoldAim(int c, const float pos[3], float aim[3])
 	Debug("%N holds at %.0f %.0f %.0f: a wall that way, looks %.0f units the other", c, pos[0], pos[1], pos[2], GetVectorDistance(eye, aim));
 }
 
-// Walk (silent) near the enemy, unless the plan runs.
+// Walk (silent) close to where the enemy can hear, unless the plan runs; never when time is short.
 bool ShouldWalk(int c, const float pos[3])
 {
-	if (g_walk[c]) return true;
 	switch (g_intent[c])
 	{
-		case INTENT_EXECUTE, INTENT_ROTATE, INTENT_RETAKE, INTENT_FETCH_BOMB, INTENT_POSTPLANT, INTENT_DEFUSE, INTENT_TRADE: return false;
+		case INTENT_EXECUTE, INTENT_ROTATE, INTENT_RETAKE, INTENT_FETCH_BOMB, INTENT_POSTPLANT, INTENT_DEFUSE, INTENT_TRADE, INTENT_SAVE: return false;
 	}
-	if (g_bombPlanted) return false;
+	if (g_bombPlanted || g_roundTime * 60.0 - (GetGameTime() - g_freezeEnd) < 40.0) return false;
 	if (GetClientTeam(c) == CS_TEAM_T)
 	{
-		if (g_tFlags & (R_RUSH_A | R_RUSH_B)) return false;
+		// The Ts: near the sites' ways in (further out on a slow, silent play), not the whole way there.
+		if (!g_walk[c] && (g_tFlags & (R_RUSH_A | R_RUSH_B))) return false;
+		float zone = g_walk[c] ? 1500.0 : 900.0, e[3];
 		for (int s = 0; s < 2; s++)
-			if (GetVectorDistance(pos, g_siteCenter[s]) < 1400.0) return true;
+			for (int k = 0; k < 2; k++)
+			{
+				TEntry(s, k, 1, e);
+				if (GetVectorDistance(pos, e) < zone) return true;
+			}
 		return false;
 	}
+	if (g_walk[c]) return true;
 	// CTs walk when they push into the Ts' half.
 	return GetVectorDistance(pos, g_tSpawn) < GetVectorDistance(pos, g_ctSpawn) * 0.9;
+}
+
+// Running far with nobody around: the knife out (a player runs faster with it). The gun comes back
+// well before the end of the way, or the enemy.
+bool WantKnife(int c, const float pos[3], bool walk, float now)
+{
+	if (walk || g_nade[c] != NADE_NONE || now - g_engagedUntil[c] < 4.0 || GetPlayerWeaponSlot(c, 2) == -1) return false;
+	int side = GetClientTeam(c);
+	float t = now - g_freezeEnd;
+	bool early = t < (side == CS_TEAM_T ? 12.0 : 9.0);
+	bool rotating = g_intent[c] == INTENT_ROTATE && !g_bombPlanted;
+	if (!early && !rotating) return false;
+	if (Remaining(c, pos) < 800.0) return false;
+	for (int e = 1; e <= MaxClients; e++)
+	{
+		if (!IsClientInGame(e) || !IsPlayerAlive(e) || GetClientTeam(e) == side || GetClientTeam(e) < CS_TEAM_T) continue;
+		float q[3];
+		GetClientAbsOrigin(e, q);
+		if (GetVectorDistance(q, pos) < 2000.0) return false;
+	}
+	return true;
+}
+
+// The knife out (true when the command was changed).
+bool KnifeOut(int c, int &weapon)
+{
+	int knife = GetPlayerWeaponSlot(c, 2);
+	if (knife == -1 || GetEntPropEnt(c, Prop_Send, "m_hActiveWeapon") == knife) return false;
+	weapon = knife;
+	Debug("%N runs with the knife out", c);
+	return true;
+}
+
+// The gun back in the hand if the knife is out (true when the command was changed).
+bool GunOut(int c, int &weapon)
+{
+	int knife = GetPlayerWeaponSlot(c, 2);
+	if (knife == -1 || GetEntPropEnt(c, Prop_Send, "m_hActiveWeapon") != knife) return false;
+	int gun = GetPlayerWeaponSlot(c, 0);
+	if (gun == -1) gun = GetPlayerWeaponSlot(c, 1);
+	if (gun == -1) return false;
+	weapon = gun;
+	return true;
+}
+
+// A teammate (or the human) less than ~1 m ahead: pass him on the side away from him, or, behind
+// one going the same way, slow down. Checked with the steering.
+void Avoid(int c, const float pos[3], float moveYaw)
+{
+	g_avoidSide[c] = 0.0;
+	g_avoidSlow[c] = false;
+	float r = moveYaw * 0.0174533, fx = Cosine(r), fy = Sine(r), best = 90.0;
+	int team = GetClientTeam(c);
+	for (int o = 1; o <= MaxClients; o++)
+	{
+		if (o == c || !IsClientInGame(o) || !IsPlayerAlive(o) || GetClientTeam(o) != team) continue;
+		float q[3];
+		GetClientAbsOrigin(o, q);
+		if (FloatAbs(q[2] - pos[2]) > 60.0) continue;
+		float dx = q[0] - pos[0], dy = q[1] - pos[1];
+		float ahead = dx * fx + dy * fy, side = dy * fx - dx * fy; // side > 0: on the left
+		if (ahead < 0.0 || ahead >= best || FloatAbs(side) > 40.0) continue;
+		best = ahead;
+		float v[3];
+		GetEntPropVector(o, Prop_Data, "m_vecAbsVelocity", v);
+		if (v[0] * fx + v[1] * fy > 110.0 && ahead > 36.0) { g_avoidSlow[c] = true; g_avoidSide[c] = 0.0; }
+		else { g_avoidSlow[c] = false; g_avoidSide[c] = side > 0.0 ? -1.0 : 1.0; }
+	}
+	if (g_avoidSide[c] != 0.0 && !StepClear(pos, moveYaw + 90.0 * g_avoidSide[c]))
+		g_avoidSide[c] = StepClear(pos, moveYaw - 90.0 * g_avoidSide[c]) ? -g_avoidSide[c] : 0.0;
 }
 
 void HoldStill(int c, const float pos[3], int &buttons, float vel[3], float angles[3])
@@ -429,7 +518,7 @@ void HoldStill(int c, const float pos[3], int &buttons, float vel[3], float angl
 		if (FloatAbs(AngleDiff(want, view[1])) < 10.0)
 		{
 			GetAngleVectors(view, fwd, NULL_VECTOR, NULL_VECTOR);
-			ScaleVector(fwd, 48.0);
+			ScaleVector(fwd, 110.0);
 			AddVectors(eye, fwd, end);
 			TR_TraceRayFilter(eye, end, MASK_SOLID, RayType_EndPoint, TraceNoPlayers);
 			if (TR_DidHit())
@@ -441,7 +530,9 @@ void HoldStill(int c, const float pos[3], int &buttons, float vel[3], float angl
 		}
 	}
 	vel[0] = 0.0; vel[1] = 0.0; vel[2] = 0.0;
-	buttons &= IN_RELOAD | IN_DUCK;
+	// Standing: the game's own bot can keep its crouch for the whole round otherwise.
+	buttons &= IN_RELOAD;
+	if (g_crouchHere[c]) buttons |= IN_DUCK;
 	if (now >= g_shuffleAt[c])
 	{
 		g_shuffleAt[c] = now + GetRandomFloat(2.5, 5.0);
@@ -502,7 +593,28 @@ Action Move_RunCmd(int client, int &buttons, float vel[3], float angles[3], int 
 			DropThrow(client);
 		}
 		g_wasEngaged[client] = true;
-		return Plugin_Continue;
+		bool changed = GunOut(client, weapon);
+		// A defuser it can see but isn't looking at: it turns to him (then CCSBot sees him too).
+		int e = g_faceEnemy[client];
+		if (e > 0 && IsClientInGame(e) && IsPlayerAlive(e))
+		{
+			float body[3];
+			GetClientAbsOrigin(e, body);
+			body[2] += 36.0;
+			float eye[3], ang[3], fwd[3], dir[3];
+			GetClientEyePosition(client, eye);
+			GetClientEyeAngles(client, ang);
+			GetAngleVectors(ang, fwd, NULL_VECTOR, NULL_VECTOR);
+			SubtractVectors(body, eye, dir);
+			NormalizeVector(dir, dir);
+			if (GetVectorDotProduct(dir, fwd) < 0.85)
+			{
+				TurnTowards(client, body, TURN_MOVING, angles);
+				changed = true;
+			}
+			else g_faceEnemy[client] = 0;
+		}
+		return changed ? Plugin_Changed : Plugin_Continue;
 	}
 	if (g_wasEngaged[client])
 	{
@@ -558,6 +670,7 @@ Action Move_RunCmd(int client, int &buttons, float vel[3], float angles[3], int 
 
 	if (g_task[client] == TASK_HOLD || now < g_startAt[client])
 	{
+		GunOut(client, weapon);
 		HoldStill(client, pos, buttons, vel, angles);
 		return Plugin_Changed;
 	}
@@ -569,6 +682,7 @@ Action Move_RunCmd(int client, int &buttons, float vel[3], float angles[3], int 
 		if (now > g_deadline[client]) g_arrivedShort[client] = true;
 		if (now > g_deadline[client]) Debug("%N ran out of time %.0f units short of its spot: holds where it is", client, GetVectorDistance(pos, g_goal[client]));
 		Arrived(client);
+		GunOut(client, weapon);
 		HoldStill(client, pos, buttons, vel, angles);
 		return Plugin_Changed;
 	}
@@ -588,17 +702,44 @@ Action Move_RunCmd(int client, int &buttons, float vel[3], float angles[3], int 
 		if (HasWeapon(client, "weapon_flashbang")) StartThrow(client, NADE_FLASH, g_siteCenter[g_tTarget]);
 	}
 
+	bool walk = ShouldWalk(client, pos);
 	if (now >= g_nextSteer[client])
 	{
 		g_nextSteer[client] = now + STEER_EVERY;
 		UpdateSteering(client, pos);
+		Avoid(client, pos, ArcTangent2(g_steer[client][1] - pos[1], g_steer[client][0] - pos[0]) * 57.29578);
+		g_knife[client] = WantKnife(client, pos, walk, now);
+	}
+	if (g_knife[client]) KnifeOut(client, weapon);
+	else GunOut(client, weapon);
+	// On a ladder (walked onto one at a drop: the routes don't use them): up it looking up if the way
+	// goes up, else off it with a jump.
+	if (GetEntityMoveType(client) == MOVETYPE_LADDER)
+	{
+		float up[3];
+		up = g_steer[client];
+		if (up[2] > pos[2] + 24.0)
+		{
+			up[2] = pos[2] + 400.0;
+			TurnTowards(client, up, TURN_MOVING, angles);
+			vel[0] = 250.0; vel[1] = 0.0; vel[2] = 0.0;
+			buttons &= IN_RELOAD;
+		}
+		else
+		{
+			vel[0] = 0.0; vel[1] = 0.0; vel[2] = 0.0;
+			buttons = (buttons & IN_RELOAD) | IN_JUMP;
+			Debug("%N jumps off a ladder at %.0f %.0f %.0f", client, pos[0], pos[1], pos[2]);
+		}
+		Watchdog(client, pos, 0.0, buttons, now);
+		return Plugin_Changed;
 	}
 	// Move towards the steering point whatever the view: the command's direction is relative to it.
 	TurnTowards(client, g_aimPoint[client], TURN_MOVING, angles);
 	float moveYaw = ArcTangent2(g_steer[client][1] - pos[1], g_steer[client][0] - pos[0]) * 57.29578;
-	float rel = AngleDiff(moveYaw, angles[1]) * 0.0174533;
-	bool walk = ShouldWalk(client, pos);
+	float rel = AngleDiff(moveYaw + 50.0 * g_avoidSide[client], angles[1]) * 0.0174533;
 	float speed = walk ? 130.0 : 250.0;
+	if (g_avoidSlow[client]) speed *= 0.5;
 	vel[0] = Cosine(rel) * speed;
 	vel[1] = -Sine(rel) * speed;
 	vel[2] = 0.0;
@@ -658,6 +799,8 @@ void Watchdog(int c, const float pos[3], float moveYaw, int &buttons, float now)
 		bool rising = up >= 0 && ((g_areaFlags[up] & 2) != 0 || g_areaPos[up][2] - pos[2] > 12.0);
 		bool dropping = up >= 0 && pos[2] - g_areaPos[up][2] > 40.0;
 		if (g_stuck[c] == 1 && (rising || dropping) && ObstacleAhead(pos, moveYaw)) { buttons |= IN_JUMP; g_duckUntil[c] = now + 0.6; }
+		// Not moving at all whatever it tries (wedged in a gap): a crouch-jump out.
+		else if (g_stuck[c] >= 3 && g_stuck[c] % 3 == 0) { buttons |= IN_JUMP; g_duckUntil[c] = now + 0.6; }
 		else if (g_stuck[c] % 2 == 0)
 		{
 			// Caught on a corner: back to the middle of the area it should be in, or straight back.
@@ -675,7 +818,11 @@ void Watchdog(int c, const float pos[3], float moveYaw, int &buttons, float now)
 	if (now - g_progressAt[c] < 2.5) return;
 	if (++g_repaths[c] >= 3)
 	{
-		// It can't get there: it holds where it is, still with a reason.
+		// It can't get there: it holds where it is, still with a reason; the areas it couldn't get
+		// past are avoided by every route from now on.
+		int n = g_blockedCount[c] < MAX_BLOCKED ? g_blockedCount[c] : MAX_BLOCKED;
+		for (int k = 0; k < n; k++) AddBadLink(g_blockedFrom[c][k], g_blocked[c][k]);
+		if (g_pathPos[c] + 1 < g_pathLen[c]) AddBadLink(g_path[c][g_pathPos[c]], g_path[c][g_pathPos[c] + 1]);
 		g_arrivedShort[c] = true;
 		Debug("%N can't reach its spot from %.0f %.0f %.0f: holds here", c, pos[0], pos[1], pos[2]);
 		Arrived(c);
@@ -686,6 +833,7 @@ void Watchdog(int c, const float pos[3], float moveYaw, int &buttons, float now)
 	int next = g_pathPos[c] + 1 < g_pathLen[c] ? g_path[c][g_pathPos[c] + 1] : -1;
 	if (next >= 0 && next != at && AreaAt(g_goal[c]) != next)
 	{
+		g_blockedFrom[c][g_blockedCount[c] % MAX_BLOCKED] = g_path[c][g_pathPos[c]];
 		g_blocked[c][g_blockedCount[c] % MAX_BLOCKED] = next;
 		g_blockedCount[c]++;
 	}
@@ -770,21 +918,36 @@ bool SeesEnemy(int c)
 	for (int e = 1; e <= MaxClients; e++)
 	{
 		if (!IsClientInGame(e) || !IsPlayerAlive(e) || GetClientTeam(e) == team || GetClientTeam(e) < CS_TEAM_T) continue;
-		float other[3];
+		float other[3], body[3];
 		GetClientEyePosition(e, other);
+		GetClientAbsOrigin(e, body);
+		body[2] += 36.0;
 		float d = GetVectorDistance(eye, other);
 		if (d > 3500.0) continue;
+		// A defuse is loud: a defuser in reach is noticed wherever the bot looks.
+		bool defuser = g_bombPlanted && d < 2000.0 && HasEntProp(e, Prop_Send, "m_bIsDefusing") && GetEntProp(e, Prop_Send, "m_bIsDefusing") != 0;
+		bool outside = false;
 		if (d > 300.0)
 		{
 			float dir[3];
 			SubtractVectors(other, eye, dir);
 			NormalizeVector(dir, dir);
-			if (GetVectorDotProduct(dir, fwd) < 0.34) continue; // outside the field of view
+			outside = GetVectorDotProduct(dir, fwd) < 0.34; // outside the field of view
+			if (outside && !defuser) continue;
 		}
-		TR_TraceRayFilter(eye, other, MASK_VISIBLE, RayType_EndPoint, TraceWorldOnly);
-		if (!TR_DidHit()) return true;
+		// The head, else the body (a head behind a box, a crouched defuser).
+		bool seen = SeeLineWorld(eye, other) || SeeLineWorld(eye, body);
+		if (!seen) continue;
+		g_faceEnemy[c] = outside ? e : 0;
+		return true;
 	}
 	return false;
+}
+
+bool SeeLineWorld(const float a[3], const float b[3])
+{
+	TR_TraceRayFilter(a, b, MASK_VISIBLE, RayType_EndPoint, TraceWorldOnly);
+	return !TR_DidHit();
 }
 
 public void Director_WeaponFire(Event event, const char[] name, bool dontBroadcast)
@@ -797,6 +960,13 @@ public void Director_WeaponFire(Event event, const char[] name, bool dontBroadca
 	if (StrContains(weapon, "grenade") != -1 || StrContains(weapon, "flash") != -1 || StrEqual(weapon, "knife")) return;
 	float pos[3];
 	GetClientAbsOrigin(shooter, pos);
+	// Ts shooting on a site: the CTs hear it (once a second a shooter, a spray is one).
+	float now = GetGameTime();
+	if (GetClientTeam(shooter) == CS_TEAM_T && now - g_shotNoted[shooter] > 1.0)
+	{
+		g_shotNoted[shooter] = now;
+		SiteThreat(pos, 0.7);
+	}
 	for (int c = 1; c <= MaxClients; c++)
 	{
 		if (!IsClientInGame(c) || !IsFakeClient(c) || !IsPlayerAlive(c) || GetClientTeam(c) == GetClientTeam(shooter)) continue;
@@ -833,6 +1003,8 @@ void Director_Death(int victim, int attacker)
 	GetClientAbsOrigin(attacker, killer);
 	float now = GetGameTime();
 	int side = GetClientTeam(victim), sent = 0;
+	// A CT down on a site: the others know the Ts are there.
+	if (side == CS_TEAM_CT) SiteThreat(at, 2.0);
 	for (int pass = 0; pass < 2 && sent < 2; pass++)
 	{
 		int best = -1;

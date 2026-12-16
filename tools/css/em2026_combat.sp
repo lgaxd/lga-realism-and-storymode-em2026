@@ -167,17 +167,21 @@ bool Combat_RunCmd(int c, int &buttons, float angles[3])
 	SubtractVectors(spot, eye, dir);
 	float flat = SquareRoot(dir[0] * dir[0] + dir[1] * dir[1]);
 	float pitch = -ArcTangent2(dir[2], flat) * 57.29578, yaw = ArcTangent2(dir[1], dir[0]) * 57.29578;
-	// Only when CCSBot is on this enemy too (it may be turning to another).
+	// Only when CCSBot is on this enemy too (it may be turning to another), but for a defuser: the
+	// game's bot can leave one be, and nobody lets a defuse go on in front of him.
+	bool defuser = g_bombPlanted && HasEntProp(e, Prop_Send, "m_bIsDefusing") && GetEntProp(e, Prop_Send, "m_bIsDefusing") != 0;
 	float dy = yaw - angles[1];
 	while (dy > 180.0) dy -= 360.0;
 	while (dy < -180.0) dy += 360.0;
-	if (FloatAbs(dy) > 25.0 || FloatAbs(pitch - angles[0]) > 25.0) return changed;
+	if (!defuser && (FloatAbs(dy) > 25.0 || FloatAbs(pitch - angles[0]) > 25.0)) return changed;
 	angles[0] = pitch + cb_sprayPitch[c];
 	angles[1] = yaw + cb_sprayYaw[c];
 	angles[2] = 0.0;
 	// The game's bot locks its own view every frame (the command's angles are then ignored): the
 	// view is set directly, before the command fires the weapon.
 	TeleportEntity(c, NULL_VECTOR, angles, NULL_VECTOR);
+	// On a defuser, once its reaction is over, it fires itself (a tap every other tick: pistols too).
+	if (defuser && now >= cb_holdUntil[c] && !(buttons & IN_ATTACK) && GetGameTickCount() % 2 == 0) buttons |= IN_ATTACK;
 	return true;
 }
 

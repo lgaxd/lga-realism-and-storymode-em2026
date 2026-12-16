@@ -79,6 +79,7 @@ float g_hTimescale;
 char g_hLabel[64];
 
 int g_sideA;                  // the side team A plays now
+int g_avatarSideA;            // the side whose bot picture is team A's logo now (0: as the mod wrote it)
 int g_scoreA, g_scoreB, g_rounds, g_target, g_blockStart;
 bool g_live, g_mapOver, g_resetEquip, g_seriesOver, g_botsAdded;
 int g_resetMoney;
@@ -305,6 +306,7 @@ public Action Timer_Setup(Handle timer)
 	if (g_harness) ServerCommand("sv_cheats 1; host_timescale %.1f; mp_forcecamera 0", g_hTimescale);
 	if (g_tour) ServerCommand("bot_zombie 1; mp_roundtime 9; mp_freezetime 2");
 	ServerCommand("bot_kick; bot_quota 0");
+	Avatars_Apply();
 	CreateTimer(1.5, Timer_AddBots, _, TIMER_FLAG_NO_MAPCHANGE);
 	return Plugin_Stop;
 }
@@ -523,8 +525,56 @@ public Action Timer_Swap(Handle timer)
 	UpdateTeamScores();
 	g_resetEquip = true;
 	Director_HalfSwitch();
+	Avatars_Apply();
 	WriteResult();
 	return Plugin_Stop;
+}
+
+// The bots' pictures are the teams' logos. Counter-Strike: Source shows a bot with its side's
+// default picture (materials/vgui/avatar_default_64 for a CT, avatar_default-t_64 for a T); the
+// mod writes both logos (em2026_team0/1_64) and those two files in custom/em2026 for the first
+// map's sides. When the sides change, the logos change files and the textures are reloaded.
+// Nothing happens without the logos (a test run).
+#define AVATAR_DIR "custom/em2026/materials/vgui"
+void Avatars_Apply()
+{
+	if (g_avatarSideA == 0) g_avatarSideA = g_startSideA;
+	if (g_avatarSideA == g_sideA) return;
+	char team[2][PLATFORM_MAX_PATH];
+	for (int t = 0; t < 2; t++)
+	{
+		Format(team[t], sizeof(team[]), "%s/em2026_team%d_64.vtf", AVATAR_DIR, t);
+		if (!FileExists(team[t])) return;
+	}
+	int ctTeam = g_sideA == CS_TEAM_CT ? 0 : 1;
+	if (!Avatars_Copy(team[ctTeam], AVATAR_DIR ... "/avatar_default_64.vtf")
+		|| !Avatars_Copy(team[1 - ctTeam], AVATAR_DIR ... "/avatar_default-t_64.vtf"))
+	{
+		LogError("[EM2026] could not swap the bots' pictures");
+		return;
+	}
+	g_avatarSideA = g_sideA;
+	// The client keeps textures it has loaded; this command reloads them (a cheat in some builds).
+	int flags = GetCommandFlags("mat_reloadallmaterials");
+	if (flags != INVALID_FCVAR_FLAGS) SetCommandFlags("mat_reloadallmaterials", flags & ~FCVAR_CHEAT);
+	ServerCommand("mat_reloadallmaterials");
+	ServerExecute();
+	if (flags != INVALID_FCVAR_FLAGS) SetCommandFlags("mat_reloadallmaterials", flags);
+	LogMessage("[EM2026] bot pictures: %s on CT, %s on T", g_teamName[ctTeam], g_teamName[1 - ctTeam]);
+}
+
+bool Avatars_Copy(const char[] from, const char[] to)
+{
+	File src = OpenFile(from, "rb");
+	if (src == null) return false;
+	File dst = OpenFile(to, "wb");
+	if (dst == null) { delete src; return false; }
+	int buf[1024];
+	int n;
+	while ((n = src.Read(buf, sizeof(buf), 1)) > 0) dst.Write(buf, n, 1);
+	delete src;
+	delete dst;
+	return true;
 }
 
 public void OnRoundStart(Event event, const char[] name, bool dontBroadcast)
@@ -574,18 +624,21 @@ void EndMap()
 	if (aWon) g_winsA++; else g_winsB++;
 	g_seriesOver = g_winsA >= g_winsNeeded || g_winsB >= g_winsNeeded || g_mapIndex + 1 >= g_mapCount;
 	WriteResult();
-	PrintToChatAll("\x04[EM2026]\x01 %s vence o mapa %s: %d x %d. Série: %s %d x %d %s.", aWon ? g_teamName[0] : g_teamName[1], g_maps[g_mapIndex],
-		aWon ? g_scoreA : g_scoreB, aWon ? g_scoreB : g_scoreA, g_teamName[0], g_winsA, g_winsB, g_teamName[1]);
-	if (g_seriesOver)
-	{
-		PrintCenterTextAll("Fim da série. Voltando ao Esports Manager em 12 segundos.");
-		CreateTimer(12.0, Timer_Quit);
-	}
-	else
-	{
-		PrintCenterTextAll("Próximo mapa: %s (em 12 segundos)", g_maps[g_mapIndex + 1]);
-		CreateTimer(12.0, Timer_NextMap);
-	}
+	char winner[64];
+	strcopy(winner, sizeof(winner), aWon ? g_teamName[0] : g_teamName[1]);
+	int hi = aWon ? g_scoreA : g_scoreB, lo = aWon ? g_scoreB : g_scoreA;
+	for (int k = 0; k < 3; k++)
+		PrintToChatAll("\x04[EM2026]\x01 FIM DE MAPA: \x03%s\x01 vence %s por %d x %d. Série: %s %d x %d %s.", winner, g_maps[g_mapIndex], hi, lo,
+			g_teamName[0], g_winsA, g_winsB, g_teamName[1]);
+	for (int c = 1; c <= MaxClients; c++) if (IsClientInGame(c) && !IsFakeClient(c)) PrintHintText(c, "%s vence o mapa: %d x %d", winner, hi, lo);
+	if (g_seriesOver) PrintCenterTextAll("%s VENCE O MAPA %d x %d. Fim da série: voltando ao Esports Manager.", winner, hi, lo);
+	else PrintCenterTextAll("%s VENCE O MAPA %d x %d. Próximo mapa: %s.", winner, hi, lo, g_maps[g_mapIndex + 1]);
+	// The game's own end of a match: the final scoreboard on every screen, nobody plays on. The map
+	// changes (or the game quits) from here, before the game's own intermission is over.
+	ServerCommand("mp_chattime %d", g_seriesOver ? 40 : 20);
+	int end = CreateEntityByName("game_end");
+	if (end != -1 && DispatchSpawn(end)) AcceptEntityInput(end, "EndGame");
+	CreateTimer(g_seriesOver ? 12.0 : 10.0, g_seriesOver ? Timer_Quit : Timer_NextMap, _, TIMER_FLAG_NO_MAPCHANGE);
 }
 
 public Action Timer_NextMap(Handle timer)

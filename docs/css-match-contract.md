@@ -26,6 +26,10 @@ A player: `name` (the bot's name, unique in the match), `role` (Entry, Trader, S
 
 `plans` has one entry per map of the series, in order: `ctpos` (player name → CT Position, e.g. `A-site`, `AWP`, `Mid`), `familiarity` (player name → Map Familiarity, 0 to 1), and `t` and `ct`: the strategy (`strategy`, its name) with its tactics for each buy: `pistol`, `full`, `semi`, `force`, `eco`. A tactic is `{"name", "start": ["toA" | "toB" | "toAB" | "customStart"], "rules": [...]}`, with Esports Manager 2026's rule names (`early_t_rushA`, `mid_ct_stackB`, `basic_t_lurkPlay`...).
 
+## The bots' pictures (written by the mod, optional)
+
+A bot has no Steam picture, so the game shows its side's default one. The mod writes each team's logo, as the pre-match screen shows it, as a 64×64 texture into `cstrike/custom/em2026/materials/vgui/`: `em2026_team0_64.vtf` and `em2026_team1_64.vtf`, and the same logos as `avatar_default_64.vtf` (the CTs' picture) and `avatar_default-t_64.vtf` (the Ts') for the first map's sides (`startside`). When the sides change (half time, the next map) the plugin copies the team files over the side files and reloads the textures. Without the team files (a test run) the bots keep the game's pictures.
+
 ## result.json (written by the plugin after every round)
 
 | Key | What it holds |
