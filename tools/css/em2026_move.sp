@@ -28,6 +28,7 @@ static const char g_intentName[][] =
 #define TURN_MOVING 540.0
 #define TURN_HOLDING 320.0
 #define EYE_HEIGHT 62.0
+#define HEAR_STEPS 900.0 // how far a running enemy's steps are heard (a walk is silent)
 
 // The points the bot walks through: where each area of its path meets the next (the middle of the
 // shared edge, kept off the walls), as the game's own bots do; then the goal.
@@ -505,10 +506,11 @@ void HoldStill(int c, const float pos[3], int &buttons, float vel[3], float angl
 {
 	float aim[3];
 	HoldAim(c, pos, aim);
-	TurnTowards(c, aim, TURN_HOLDING, angles);
-	// A few times a second, once turned: a wall right in front of the eyes means another angle.
 	float now = GetGameTime();
-	if (now >= g_holdCheck[c])
+	bool hearing = now < g_heardUntil[c];
+	TurnTowards(c, hearing ? g_heard[c] : aim, hearing ? TURN_MOVING : TURN_HOLDING, angles);
+	// A few times a second, once turned: a wall right in front of the eyes means another angle.
+	if (!hearing && now >= g_holdCheck[c])
 	{
 		g_holdCheck[c] = now + 0.25;
 		float eye[3], view[3], fwd[3], end[3];
@@ -583,6 +585,7 @@ Action Move_RunCmd(int client, int &buttons, float vel[3], float angles[3], int 
 	{
 		g_nextSense[client] = now + 0.1;
 		if (!g_tour && SeesEnemy(client)) Engage(client, 2.5);
+		else if (!g_tour) Hear(client, now);
 	}
 	if (now < g_engagedUntil[client] && g_task[client] != TASK_PLANT && g_task[client] != TASK_DEFUSE)
 	{
@@ -729,14 +732,39 @@ Action Move_RunCmd(int client, int &buttons, float vel[3], float angles[3], int 
 		{
 			vel[0] = 0.0; vel[1] = 0.0; vel[2] = 0.0;
 			buttons = (buttons & IN_RELOAD) | IN_JUMP;
+			// Then away from it, square to its face, before the route goes on.
+			float normal[3];
+			if (LadderNear(pos, ArcTangent2(g_steer[client][1] - pos[1], g_steer[client][0] - pos[0]) * 57.29578, 48.0, normal) || LadderNear(pos, angles[1], 48.0, normal))
+			{
+				g_backTo[client][0] = pos[0] + normal[0] * 80.0;
+				g_backTo[client][1] = pos[1] + normal[1] * 80.0;
+				g_backTo[client][2] = pos[2];
+				g_backUntil[client] = now + 0.5;
+			}
 			Debug("%N jumps off a ladder at %.0f %.0f %.0f", client, pos[0], pos[1], pos[2]);
 		}
 		Watchdog(client, pos, 0.0, buttons, now);
 		return Plugin_Changed;
 	}
 	// Move towards the steering point whatever the view: the command's direction is relative to it.
-	TurnTowards(client, g_aimPoint[client], TURN_MOVING, angles);
+	TurnTowards(client, now < g_heardUntil[client] ? g_heard[client] : g_aimPoint[client], TURN_MOVING, angles);
 	float moveYaw = ArcTangent2(g_steer[client][1] - pos[1], g_steer[client][0] - pos[0]) * 57.29578;
+	// A ladder just ahead the route doesn't climb (a train car's, a wall's): along it, a little away
+	// from it, not onto it (walking into one climbs it).
+	float ladder[3];
+	if (g_steer[client][2] < pos[2] + 24.0 && LadderNear(pos, moveYaw, 40.0, ladder))
+	{
+		float dir[3];
+		dir[0] = Cosine(moveYaw * 0.0174533);
+		dir[1] = Sine(moveYaw * 0.0174533);
+		float into = dir[0] * ladder[0] + dir[1] * ladder[1];
+		if (into < 0.0)
+		{
+			dir[0] += ladder[0] * (0.4 - into);
+			dir[1] += ladder[1] * (0.4 - into);
+			moveYaw = ArcTangent2(dir[1], dir[0]) * 57.29578;
+		}
+	}
 	float rel = AngleDiff(moveYaw + 50.0 * g_avoidSide[client], angles[1]) * 0.0174533;
 	float speed = walk ? 130.0 : 250.0;
 	if (g_avoidSlow[client]) speed *= 0.5;
@@ -836,6 +864,7 @@ void Watchdog(int c, const float pos[3], float moveYaw, int &buttons, float now)
 		g_blockedFrom[c][g_blockedCount[c] % MAX_BLOCKED] = g_path[c][g_pathPos[c]];
 		g_blocked[c][g_blockedCount[c] % MAX_BLOCKED] = next;
 		g_blockedCount[c]++;
+		if (!MateNear(c, pos, 90.0)) StrikeLink(g_path[c][g_pathPos[c]], next); // a teammate in the way is not the step's fault
 	}
 	g_pathLen[c] = FindPathFor(c, at, AreaAt(g_goal[c]));
 	BuildWaypoints(c);
@@ -940,6 +969,65 @@ bool SeesEnemy(int c)
 		if (!seen) continue;
 		g_faceEnemy[c] = outside ? e : 0;
 		return true;
+	}
+	return false;
+}
+
+// An enemy running near (its steps; a walk is silent, as in the game) and out of sight: the bot
+// looks that way for a moment, so it sees him when he shows (then CCSBot fights him).
+void Hear(int c, float now)
+{
+	float eye[3];
+	GetClientEyePosition(c, eye);
+	int team = GetClientTeam(c), heard = 0;
+	float best = HEAR_STEPS, at[3];
+	for (int e = 1; e <= MaxClients; e++)
+	{
+		if (!IsClientInGame(e) || !IsPlayerAlive(e) || GetClientTeam(e) == team || GetClientTeam(e) < CS_TEAM_T) continue;
+		if (!(GetEntityFlags(e) & FL_ONGROUND)) continue;
+		float v[3], other[3];
+		GetEntPropVector(e, Prop_Data, "m_vecVelocity", v);
+		if (v[0] * v[0] + v[1] * v[1] < 150.0 * 150.0) continue;
+		GetClientEyePosition(e, other);
+		float d = GetVectorDistance(eye, other);
+		if (d >= best) continue;
+		best = d;
+		heard = e;
+		at = other;
+	}
+	if (heard == 0) return;
+	if (now >= g_heardUntil[c]) Debug("%N hears %N's steps %.0f units away", c, heard, best);
+	g_heard[c] = at;
+	g_heardUntil[c] = now + 1.5;
+}
+
+// A ladder within `reach` units along `yaw` (a hull at the body's height): its face's normal, flat.
+bool LadderNear(const float pos[3], float yaw, float reach, float normal[3])
+{
+	float from[3], to[3];
+	from = pos;
+	from[2] += 4.0;
+	to[0] = from[0] + Cosine(yaw * 0.0174533) * reach;
+	to[1] = from[1] + Sine(yaw * 0.0174533) * reach;
+	to[2] = from[2];
+	TR_TraceHullFilter(from, to, view_as<float>({-16.0, -16.0, 0.0}), view_as<float>({16.0, 16.0, 60.0}), CONTENTS_LADDER, TraceNoPlayers);
+	if (!TR_DidHit()) return false;
+	TR_GetPlaneNormal(INVALID_HANDLE, normal);
+	normal[2] = 0.0;
+	if (GetVectorLength(normal) < 0.1) return false;
+	NormalizeVector(normal, normal);
+	return true;
+}
+
+// Another player (a teammate, the human) within reach.
+bool MateNear(int c, const float pos[3], float reach)
+{
+	for (int o = 1; o <= MaxClients; o++)
+	{
+		if (o == c || !IsClientInGame(o) || !IsPlayerAlive(o) || GetClientTeam(o) != GetClientTeam(c)) continue;
+		float q[3];
+		GetClientAbsOrigin(o, q);
+		if (GetVectorDistance(q, pos) < reach) return true;
 	}
 	return false;
 }

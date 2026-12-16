@@ -152,6 +152,8 @@ def aim_report(rounds: list[dict]) -> dict:
         "time_to_damage_s": sec("ttd"),
         "spot_to_kill_s": sec("ttk"),
         "first_shot_to_kill_s": sec("ftk"),
+        # An enemy in plain view for 1.5 s without a shot (em2026_telemetry.sp).
+        "ignored_sightings_pct": pct(sum(a.get("ignored", 0) for a in aims), sum(a.get("sightings", 0) for a in aims)),
     }
 
 
@@ -229,6 +231,24 @@ def sync_maps(data: Path) -> None:
         shutil.copy2(source, maps / source.name)
 
 
+def series_report(path: Path, match: dict) -> int:
+    """A whole series (--series): every map played in the series' order, each one decided."""
+    if not path.exists():
+        print("series: no result.json")
+        return 1
+    result = json.loads(path.read_text(encoding="utf-8"))
+    target = match["rules"]["maxrounds"] // 2 + 1
+    wanted = [m["css"] for m in match["maps"]]
+    ok = True
+    for i, m in enumerate(result.get("maps", [])):
+        a, b = m["score"]
+        good = m["map"] == wanted[m["index"]] and m["index"] == i and m.get("done") and max(a, b) >= target and len(m["rounds"]) == a + b
+        ok &= bool(good)
+        print(f"map {m['index'] + 1}: {m['map']} {a}-{b}, {len(m['rounds'])} rounds{'' if good else '  <- WRONG'}")
+    print("series: ok" if ok else "series: FAILED")
+    return 0 if ok else 1
+
+
 def survey_report(telemetry: Path, data: Path, map_name: str) -> int:
     survey_file = telemetry / "survey.json"
     if not survey_file.exists():
@@ -304,6 +324,7 @@ def main() -> None:
     ap.add_argument("--crowd", action="store_true", help="a LAN match: the crowd sounds from the mod's folder (em2026_crowd.sp)")
     ap.add_argument("--tour", action="store_true", help="the bots walk every position of the map, without fighting")
     ap.add_argument("--survey", action="store_true", help="find the map's positions and lineups in the game (em2026_survey.sp)")
+    ap.add_argument("--series", action="store_true", help="play the match file's whole series: maps end and the next one loads (checks result.json)")
     ap.add_argument("--schema", type=int, help="write the match with this schema number (to check that a mismatch is refused)")
     args = ap.parse_args()
     if args.tour:
@@ -327,7 +348,7 @@ def main() -> None:
     if args.schema is not None:
         match["schema"] = args.schema
     match["harness"] = {"rounds": args.rounds, "director": args.director == "on", "timescale": args.timescale,
-                        "label": args.label, "beams": args.beams, "debug": args.debug, "tour": args.tour,
+                        "label": args.label, "beams": args.beams, "debug": args.debug, "tour": args.tour, "series": args.series,
                         "survey": args.survey, "combat": args.combat == "on"}
     if args.crowd:
         n = sync_crowd(cstrike)
@@ -383,6 +404,8 @@ def main() -> None:
     if args.schema is not None:
         print(f"refused: {refused}" if refused else "the plugin did not refuse the match")
         sys.exit(0 if refused else 1)
+    if args.series:
+        sys.exit(series_report(telemetry / "result.json", match))
     if args.survey:
         sys.exit(survey_report(telemetry, data, match["maps"][0]["css"]))
     if args.tour:

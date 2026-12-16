@@ -73,7 +73,7 @@ float g_attr[2][5][ATTR_COUNT];
 int g_playerCount[2];
 
 // A test run.
-bool g_harness, g_tour, g_survey;
+bool g_harness, g_tour, g_survey, g_hSeries; // g_hSeries: a test run of the whole series (maps end, the next one loads)
 int g_hRounds, g_hPlayed;
 float g_hTimescale;
 char g_hLabel[64];
@@ -213,6 +213,7 @@ bool LoadMatch()
 		g_hTimescale = JGetFloat(kv, "harness", "timescale", 1.0);
 		JGet(kv, "harness", "label", g_hLabel, sizeof(g_hLabel), "run");
 		g_hPlayed = 0;
+		g_hSeries = JGetInt(kv, "harness", "series", 0) != 0;
 		g_human[0] = '\0';
 		// Set now, not through the console: the first round must already play by them.
 		g_cvDirector.SetBool(JGetInt(kv, "harness", "director", 1) != 0);
@@ -248,11 +249,23 @@ public void OnMapStart()
 	MapData_MapStart();
 	if (!match) return;
 	Crowd_MapStart();
-	// A map the series didn't ask for (a vote, the console): find the one we are on.
+	// The map we are on is the series' map still to play with its name; another one (the map cycle,
+	// a vote, the console) is never played: the server changes to the series' next map.
 	char map[64];
 	GetCurrentMap(map, sizeof(map));
-	if (!StrEqual(map, g_maps[g_mapIndex], false))
-		for (int m = 0; m < g_mapCount; m++) if (StrEqual(map, g_maps[m], false) && !g_mapDone[m]) { g_mapIndex = m; break; }
+	int on = -1;
+	for (int m = 0; m < g_mapCount; m++) if (!g_mapDone[m] && StrEqual(map, g_maps[m], false)) { on = m; break; }
+	if (on == -1)
+	{
+		int next = NextSeriesMap();
+		g_live = false;
+		if (next == -1) return;
+		g_mapIndex = next;
+		LogMessage("[EM2026] %s is not the series' next map: changing to %s", map, g_maps[next]);
+		CreateTimer(2.0, Timer_GoToSeriesMap, _, TIMER_FLAG_NO_MAPCHANGE);
+		return;
+	}
+	g_mapIndex = on;
 	g_live = false;
 	g_mapOver = false;
 	g_resetEquip = false;
@@ -473,7 +486,7 @@ public void OnRoundEnd(Event event, const char[] name, bool dontBroadcast)
 	CreateTimer(0.2, Timer_Scores, _, TIMER_FLAG_NO_MAPCHANGE);
 	WriteResult();
 
-	if (g_harness && ++g_hPlayed >= g_hRounds)
+	if (g_harness && ++g_hPlayed >= g_hRounds && !g_hSeries)
 	{
 		// The test run is over.
 		g_mapOver = true;
@@ -481,7 +494,7 @@ public void OnRoundEnd(Event event, const char[] name, bool dontBroadcast)
 		CreateTimer(3.0, Timer_Quit);
 		return;
 	}
-	if (!g_harness && (g_scoreA >= g_target || g_scoreB >= g_target)) // a test run plays all its rounds
+	if ((!g_harness || g_hSeries) && (g_scoreA >= g_target || g_scoreB >= g_target)) // a test run plays all its rounds, unless it plays the series
 	{
 		EndMap();
 		return;
@@ -622,7 +635,7 @@ void EndMap()
 	g_mapDone[g_mapIndex] = true;
 	bool aWon = g_scoreA > g_scoreB;
 	if (aWon) g_winsA++; else g_winsB++;
-	g_seriesOver = g_winsA >= g_winsNeeded || g_winsB >= g_winsNeeded || g_mapIndex + 1 >= g_mapCount;
+	g_seriesOver = g_winsA >= g_winsNeeded || g_winsB >= g_winsNeeded || NextSeriesMap() == -1;
 	WriteResult();
 	char winner[64];
 	strcopy(winner, sizeof(winner), aWon ? g_teamName[0] : g_teamName[1]);
@@ -632,10 +645,19 @@ void EndMap()
 			g_teamName[0], g_winsA, g_winsB, g_teamName[1]);
 	for (int c = 1; c <= MaxClients; c++) if (IsClientInGame(c) && !IsFakeClient(c)) PrintHintText(c, "%s vence o mapa: %d x %d", winner, hi, lo);
 	if (g_seriesOver) PrintCenterTextAll("%s VENCE O MAPA %d x %d. Fim da série: voltando ao Esports Manager.", winner, hi, lo);
-	else PrintCenterTextAll("%s VENCE O MAPA %d x %d. Próximo mapa: %s.", winner, hi, lo, g_maps[g_mapIndex + 1]);
+	else PrintCenterTextAll("%s VENCE O MAPA %d x %d. Próximo mapa: %s.", winner, hi, lo, g_maps[NextSeriesMap()]);
 	// The game's own end of a match: the final scoreboard on every screen, nobody plays on. The map
 	// changes (or the game quits) from here, before the game's own intermission is over.
-	ServerCommand("mp_chattime %d", g_seriesOver ? 40 : 20);
+	// Set now: the game reads both when the match ends, and a ServerCommand runs a frame late (the
+	// game then went to the map cycle's next map before ours).
+	FindConVar("mp_chattime").IntValue = g_seriesOver ? 40 : 20;
+	int next = NextSeriesMap();
+	if (next != -1)
+	{
+		SetNextMap(g_maps[next]);
+		ConVar level = FindConVar("nextlevel");
+		if (level != null) level.SetString(g_maps[next]);
+	}
 	int end = CreateEntityByName("game_end");
 	if (end != -1 && DispatchSpawn(end)) AcceptEntityInput(end, "EndGame");
 	CreateTimer(g_seriesOver ? 12.0 : 10.0, g_seriesOver ? Timer_Quit : Timer_NextMap, _, TIMER_FLAG_NO_MAPCHANGE);
@@ -643,9 +665,24 @@ void EndMap()
 
 public Action Timer_NextMap(Handle timer)
 {
-	g_mapIndex++;
-	ServerCommand("changelevel %s", g_maps[g_mapIndex]);
+	int next = NextSeriesMap();
+	if (next == -1) { ServerCommand("quit"); return Plugin_Stop; }
+	g_mapIndex = next;
+	ForceChangeLevel(g_maps[next], "EM2026: the series' next map");
 	return Plugin_Stop;
+}
+
+public Action Timer_GoToSeriesMap(Handle timer)
+{
+	ForceChangeLevel(g_maps[g_mapIndex], "EM2026: the series' next map");
+	return Plugin_Stop;
+}
+
+// The first map of the series not played yet, -1 when none is left.
+int NextSeriesMap()
+{
+	for (int m = 0; m < g_mapCount; m++) if (!g_mapDone[m]) return m;
+	return -1;
 }
 
 public Action Timer_Quit(Handle timer)

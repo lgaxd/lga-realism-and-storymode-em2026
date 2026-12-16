@@ -161,9 +161,11 @@ int g_blocked[MAXPLAYERS + 1][MAX_BLOCKED], g_blockedFrom[MAXPLAYERS + 1][MAX_BL
 // every route avoids them for the rest of the map.
 #define MAX_BAD_LINKS 64
 int g_badFrom[MAX_BAD_LINKS], g_badTo[MAX_BAD_LINKS], g_badCount;
+int g_strikeFrom[MAX_BAD_LINKS], g_strikeTo[MAX_BAD_LINKS], g_strikes[MAX_BAD_LINKS], g_strikeCount; // steps a bot got stuck on
 bool g_hasBadLink[MAX_AREAS];
 bool g_holdLookFixed[MAXPLAYERS + 1];
 float g_engagedUntil[MAXPLAYERS + 1], g_nextSense[MAXPLAYERS + 1], g_startAt[MAXPLAYERS + 1];
+float g_heard[MAXPLAYERS + 1][3], g_heardUntil[MAXPLAYERS + 1]; // an enemy's steps it heard: it looks there (em2026_move.sp)
 float g_lastPos[MAXPLAYERS + 1][3], g_nextStuck[MAXPLAYERS + 1], g_deadline[MAXPLAYERS + 1];
 int g_stuck[MAXPLAYERS + 1];
 int g_role[MAXPLAYERS + 1], g_lane[MAXPLAYERS + 1];
@@ -230,6 +232,7 @@ void Director_MapStart()
 	GetCurrentMap(map, sizeof(map));
 	g_navOk = LoadNav(map);
 	g_badCount = 0;
+	g_strikeCount = 0;
 	for (int a = 0; a < MAX_AREAS; a++) g_hasBadLink[a] = false;
 	if (!g_navOk) LogMessage("[EM2026] no navigation data for %s: the game's own bots play it", map);
 	for (int c = 1; c <= MaxClients; c++) ResetBot(c);
@@ -317,6 +320,23 @@ void AddBadLink(int from, int to)
 	g_hasBadLink[from] = true;
 	Debug("the step from %.0f %.0f %.0f to %.0f %.0f %.0f is avoided from now on", g_areaPos[from][0], g_areaPos[from][1], g_areaPos[from][2],
 		g_areaPos[to][0], g_areaPos[to][1], g_areaPos[to][2]);
+}
+
+// A bot stuck on a step of its route: the second time on the map (any bot), the step is avoided.
+void StrikeLink(int from, int to)
+{
+	if (from < 0 || to < 0 || from == to || BadLink(from, to)) return;
+	for (int k = 0; k < g_strikeCount; k++)
+		if (g_strikeFrom[k] == from && g_strikeTo[k] == to)
+		{
+			if (++g_strikes[k] >= 2) AddBadLink(from, to);
+			return;
+		}
+	if (g_strikeCount >= MAX_BAD_LINKS) return;
+	g_strikeFrom[g_strikeCount] = from;
+	g_strikeTo[g_strikeCount] = to;
+	g_strikes[g_strikeCount] = 1;
+	g_strikeCount++;
 }
 
 // An area less than 30 units across one way: a player (32 wide) barely fits.
@@ -410,7 +430,9 @@ int FindPath(int from, int to, int[] path, int maxLen, bool penalised)
 		{
 			int nb = g_link[cur][k];
 			if (nb < 0 || g_closed[nb] == g_stamp) continue;
-			if (g_areaPos[nb][2] - g_areaPos[cur][2] > 64.0) continue; // too high to climb
+			// Too high to climb: more than a jump between the centres, a ramp's slope allowed for (a long
+			// sloped area's centre is far above its low edge: de_cbble's T spawn was cut off by its ramps).
+			if (g_areaPos[nb][2] - g_areaPos[cur][2] > 64.0 + 0.5 * Dist2D(g_areaPos[nb], g_areaPos[cur])) continue;
 			float step = AreaDist(cur, nb);
 			if (penalised) step += g_extra[nb];
 			if (g_areaFlags[nb] & 2) step += 800.0;   // a jump: a box hop the bots often miss; the floor unless it is much longer
@@ -675,6 +697,7 @@ void ResetBot(int c)
 	g_pathLen[c] = 0;
 	g_pathPos[c] = 0;
 	g_engagedUntil[c] = 0.0;
+	g_heardUntil[c] = 0.0;
 	g_nade[c] = NADE_NONE;
 	g_popFlash[c] = false;
 	g_isLurker[c] = false;

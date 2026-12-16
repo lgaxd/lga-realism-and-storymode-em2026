@@ -53,6 +53,9 @@ int ta_burst[MAXPLAYERS + 1];
 float ta_lastShot[MAXPLAYERS + 1], ta_chainStart[MAXPLAYERS + 1];
 float ta_seen[MAXPLAYERS + 1][MAXPLAYERS + 1], ta_spot[MAXPLAYERS + 1][MAXPLAYERS + 1];
 bool ta_damaged[MAXPLAYERS + 1][MAXPLAYERS + 1];
+// An enemy in plain view for 1.5 s without a shot from the bot: an ignored sighting.
+bool ta_flagged[MAXPLAYERS + 1][MAXPLAYERS + 1];
+int ta_sightings, ta_ignored;
 float ta_ttd[TA_MAX], ta_ttk[TA_MAX], ta_ftk[TA_MAX];
 int ta_nTtd, ta_nTtk, ta_nFtk;
 
@@ -86,10 +89,11 @@ void Telemetry_RoundStart()
 	ta_shots = 0; ta_hits = 0; ta_headHits = 0; ta_kills = 0; ta_hsKills = 0; ta_autoKills = 0;
 	ta_burstKills[0] = 0; ta_burstKills[1] = 0; ta_burstKills[2] = 0;
 	ta_nTtd = 0; ta_nTtk = 0; ta_nFtk = 0;
+	ta_sightings = 0; ta_ignored = 0;
 	for (int c = 0; c <= MaxClients; c++)
 	{
 		ta_burst[c] = 0; ta_lastShot[c] = 0.0; ta_chainStart[c] = 0.0;
-		for (int e = 0; e <= MaxClients; e++) { ta_seen[c][e] = 0.0; ta_spot[c][e] = 0.0; ta_damaged[c][e] = false; }
+		for (int e = 0; e <= MaxClients; e++) { ta_seen[c][e] = 0.0; ta_spot[c][e] = 0.0; ta_damaged[c][e] = false; ta_flagged[c][e] = false; }
 		tm_idle[c] = 0.0; tm_wall[c] = 0.0; tm_wallRun[c] = 0.0;
 		tm_wallEvents[c] = 0; tm_stuckEvents[c] = 0;
 		tm_winStart[c] = 0.0; tm_winMove[c] = 0.0;
@@ -215,8 +219,19 @@ public Action Timer_Spot(Handle timer)
 			if (GetVectorDotProduct(dir, fwd) < 0.7) continue;
 			TR_TraceRayFilter(eye, other, MASK_VISIBLE, RayType_EndPoint, TmTraceWorld, c);
 			if (TR_DidHit()) continue;
-			if (now - ta_seen[c][e] > 1.0) { ta_spot[c][e] = now; ta_damaged[c][e] = false; }
+			if (now - ta_seen[c][e] > 1.0) { ta_spot[c][e] = now; ta_damaged[c][e] = false; ta_flagged[c][e] = false; ta_sightings++; }
 			ta_seen[c][e] = now;
+			if (!ta_flagged[c][e] && now - ta_spot[c][e] >= 1.5 && ta_lastShot[c] < ta_spot[c][e])
+			{
+				ta_flagged[c][e] = true;
+				ta_ignored++;
+				char held[32];
+				GetClientWeapon(c, held, sizeof(held));
+				float at[3];
+				GetClientAbsOrigin(c, at);
+				Debug("%N ignores %N in view for 1.5 s at %.0f units: task %d intent %d, engaged %s, combat target %d, %s, at %.0f %.0f %.0f", c, e,
+					GetVectorDistance(eye, other), g_task[c], g_intent[c], now < g_engagedUntil[c] ? "yes" : "no", cb_target[c], held, at[0], at[1], at[2]);
+			}
 		}
 	}
 	return Plugin_Continue;
@@ -392,8 +407,8 @@ void Telemetry_RoundEnd(int winnerSide, int reason)
 		firstSide == CS_TEAM_T ? "T" : firstSide == CS_TEAM_CT ? "CT" : "", firstSlot >= 0 ? g_playerRole[firstTeam][firstSlot] : "", firstTraded ? "true" : "false");
 	f.WriteLine("  \"utility\": {\"scripted\": %d, \"on_target\": %d, \"team_flashes\": %d, \"team_he_hits\": %d, \"pin_held_s\": %.2f},", tm_scripted, tm_onTarget, g_teamFlashes, g_teamHeHits, tm_pinHeld);
 	f.WriteLine("  \"bomb\": {\"blast_deaths\": %d, \"most_at_bomb\": %d, \"plant_retries\": %d},", tm_blastDeaths, tm_atBombMost, tm_plantRetries);
-	f.WriteLine("  \"aim\": {\"shots\": %d, \"hits\": %d, \"head_hits\": %d, \"kills\": %d, \"hs_kills\": %d, \"auto_kills\": %d, \"burst_kills\": [%d, %d, %d],",
-		ta_shots, ta_hits, ta_headHits, ta_kills, ta_hsKills, ta_autoKills, ta_burstKills[0], ta_burstKills[1], ta_burstKills[2]);
+	f.WriteLine("  \"aim\": {\"shots\": %d, \"hits\": %d, \"head_hits\": %d, \"kills\": %d, \"hs_kills\": %d, \"auto_kills\": %d, \"burst_kills\": [%d, %d, %d], \"sightings\": %d, \"ignored\": %d,",
+		ta_shots, ta_hits, ta_headHits, ta_kills, ta_hsKills, ta_autoKills, ta_burstKills[0], ta_burstKills[1], ta_burstKills[2], ta_sightings, ta_ignored);
 	TaWriteList(f, "ttd", ta_ttd, ta_nTtd, ",");
 	TaWriteList(f, "ttk", ta_ttk, ta_nTtk, ",");
 	TaWriteList(f, "ftk", ta_ftk, ta_nFtk, "},");

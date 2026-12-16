@@ -31,6 +31,7 @@ float cb_form[MAXPLAYERS + 1], cb_seenAt[MAXPLAYERS + 1], cb_holdUntil[MAXPLAYER
 float cb_errPitch[MAXPLAYERS + 1], cb_errYaw[MAXPLAYERS + 1], cb_tau[MAXPLAYERS + 1];
 float cb_sprayPitch[MAXPLAYERS + 1], cb_sprayYaw[MAXPLAYERS + 1], cb_lastShot[MAXPLAYERS + 1];
 int cb_target[MAXPLAYERS + 1], cb_burst[MAXPLAYERS + 1];
+float cb_seenOf[MAXPLAYERS + 1][MAXPLAYERS + 1], cb_lastSeen[MAXPLAYERS + 1]; // when each enemy, and any, was last in its sights
 float cb_err[MAXPLAYERS + 1][3], cb_jit[MAXPLAYERS + 1][3], cb_nextJit[MAXPLAYERS + 1], cb_zone[MAXPLAYERS + 1], cb_shake[MAXPLAYERS + 1], cb_lag[MAXPLAYERS + 1];
 float cb_nadeCheck[MAXPLAYERS + 1], cb_unsafeSince[MAXPLAYERS + 1];
 float cb_safeAng[MAXPLAYERS + 1][3], cb_safeUntil[MAXPLAYERS + 1], cb_pinSince[MAXPLAYERS + 1]; // a held grenade thrown away from the team
@@ -51,6 +52,8 @@ void Combat_RoundStart()
 		// The day's form: a sum of three draws, so most rounds are close to the player's level.
 		cb_form[c] = (GetRandomFloat(-1.0, 1.0) + GetRandomFloat(-1.0, 1.0) + GetRandomFloat(-1.0, 1.0)) / 3.0 * 0.10;
 		cb_target[c] = 0;
+		cb_lastSeen[c] = 0.0;
+		for (int e = 0; e <= MaxClients; e++) cb_seenOf[c][e] = 0.0;
 		cb_burst[c] = 0;
 		cb_seenAt[c] = 0.0;
 		cb_holdUntil[c] = 0.0;
@@ -138,7 +141,12 @@ bool Combat_RunCmd(int c, int &buttons, float angles[3])
 	{
 		cb_nextSense[c] = now + 0.1;
 		int target = VisibleEnemy(c);
-		if (target != 0 && target != cb_target[c]) NewEnemy(c, target, weapon, now);
+		// An enemy back in sight within a moment (a head behind a box, a crouch, a strafe, or the bot
+		// looking from one enemy to another and back) is the same fight: the reaction and the aim go
+		// on. A new one in the middle of a fight only takes a flick, not a whole reaction.
+		if (target != 0 && target != cb_target[c] && now - cb_seenOf[c][target] > 1.0)
+			NewEnemy(c, target, weapon, now, cb_lastSeen[c] > 0.0 && now - cb_lastSeen[c] < 1.0);
+		if (target != 0) { cb_seenOf[c][target] = now; cb_lastSeen[c] = now; }
 		cb_target[c] = target;
 	}
 	if (cb_target[c] == 0 && now - cb_lastShot[c] > 0.4) return false;
@@ -187,7 +195,7 @@ bool Combat_RunCmd(int c, int &buttons, float angles[3])
 
 // A new enemy in sight: where the bot will aim on it, how far off the flick starts, how fast it
 // settles, and when it may fire.
-void NewEnemy(int c, int e, const char[] weapon, float now)
+void NewEnemy(int c, int e, const char[] weapon, float now, bool inFight)
 {
 	float r = Rating(c);
 	bool sniper = StrContains(weapon, "awp") != -1 || StrContains(weapon, "scout") != -1 || StrContains(weapon, "g3sg1") != -1 || StrContains(weapon, "sg550") != -1;
@@ -207,6 +215,7 @@ void NewEnemy(int c, int e, const char[] weapon, float now)
 	cb_lag[c] = 0.03 + 0.08 * (1.0 - r);
 	cb_nextJit[c] = 0.0;
 	cb_seenAt[c] = now;
+	if (inFight) { cb_holdUntil[c] = now + 0.06 + 0.08 * (1.0 - r); return; }
 	float react = 0.13 + 0.12 * (1.0 - r) + GetRandomFloat(-0.02, 0.05) + 0.15 * AttrOf(c, ATTR_FATIGUE) + 0.6 * Pressure(c);
 	cb_holdUntil[c] = now + (react > CB_MIN_REACTION ? react : CB_MIN_REACTION);
 }
