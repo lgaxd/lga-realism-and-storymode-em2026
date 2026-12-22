@@ -290,6 +290,26 @@ internal static class StoryDebuts
     /// Team names whose logo comes from story/debuts/logos.
     internal static bool IsDebutTeam(string name) => TeamLogos.Contains(name);
 
+    static Dictionary<string, int>? _ratingByName;
+
+    /// The level history gives a real team (1-20, on the database's scale), by any of its names.
+    internal static int? HistoricalRating(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+        if (_ratingByName == null)
+        {
+            _ = All;
+            _ratingByName = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in _teams)
+            {
+                if (t.rating <= 0) continue;
+                _ratingByName.TryAdd(t.name, t.rating);
+                foreach (var n in t.names) if (n.Count > 1) _ratingByName.TryAdd(n[1], t.rating);
+            }
+        }
+        return _ratingByName.TryGetValue(name, out var r) ? r : null;
+    }
+
     static bool TeamComesLater(string page, string start) =>
         _teams.FirstOrDefault(t => t.page == page) is { } t && string.CompareOrdinal(t.debut, start) > 0 && !AddedTeams.Contains(page);
 
@@ -304,7 +324,7 @@ internal static class StoryDebuts
 
     /// The teams history reaches today: the organization is founded with its real name and level,
     /// and its first players sign for it (the real ones who came up with it, and those of its first
-    /// roster who are free); the market fills the rest.
+    /// roster who are free); StoryRosters completes the five the same day.
     static void TeamDebuts(string start, string today)
     {
         while (_nextTeam < _teams.Count && string.CompareOrdinal(_teams[_nextTeam].debut, today) <= 0)
@@ -501,7 +521,7 @@ internal static class StoryDebuts
 
     /// The game's attribute value for 1 on the database's scale, measured on the career's own
     /// players against the start pack they were loaded from.
-    static float Scale()
+    internal static float Scale()
     {
         if (_scale is { } s) return s;
         var ratios = new List<float>();

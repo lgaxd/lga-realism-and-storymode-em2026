@@ -194,6 +194,7 @@ internal static class StoryCalendar
     {
         _logosChecked = false;
         _checkedYears.Clear(); // and whether its years were scheduled
+        _brokenChecked = false; // and its events drawn with too few teams
     }
 
     /// Events scheduled before their logo was in story/tournaments kept the template's logo
@@ -322,7 +323,10 @@ internal static class StoryCalendar
     static DateTime _lastWatch;
 
     /// A real event still running two weeks after its end ties its teams (transfers stay locked):
-    /// log it, so the next report names it.
+    /// log it, so the next report names it. One that never started and is past its end never will
+    /// (the game starts an event only on its first day, and an event nobody could be found for
+    /// stays in Qualification for good), and the teams registered for it count as playing it, so
+    /// no other event may take them: it is taken away.
     [HarmonyPatch(typeof(DataTournaments), nameof(DataTournaments.RefreshActiveTournamentsCache)), HarmonyPostfix]
     static void WatchOverdue()
     {
@@ -342,25 +346,189 @@ internal static class StoryCalendar
                 var t = list[i];
                 if (t == null || t.State == TournamentState.Finished) continue;
                 var end = Sys(t.DateEnd);
-                // Never started, nobody in it, a month past its end: it never will (careers saved
-                // before real events kept to their own year had such leagues). Take it away.
-                if (t.State == TournamentState.Upcoming && (t.Participants?.Count ?? 0) == 0 && (today - end).TotalDays > 30)
+                // Never started and past its end: it never will (careers saved before real events
+                // kept to their own year had such leagues; events no team could be found for were
+                // left in Qualification). Take it away, and its teams are free again.
+                if (t.State is TournamentState.Upcoming or TournamentState.Registration or TournamentState.Qualification
+                    && (today - end).TotalDays > 3)
                 {
                     dead.Add(t);
                     continue;
                 }
+                // Still in progress two weeks after its end: it is stuck (the game failed to finish
+                // a field of one, an academy, in 2003) and ties its teams. Called off.
                 if ((today - end).TotalDays > 14)
+                {
                     Plugin.Log.LogWarning($"[StoryCalendar] '{t.Name}' ({t.Tier}) is still {t.State} at {today:yyyy-MM-dd}, " +
-                                          $"{(today - end).TotalDays:0} days after its end {end:yyyy-MM-dd}; stage {t.CurrentStageIndex}, {t.Participants?.Count ?? 0} teams");
+                                          $"{(today - end).TotalDays:0} days after its end {end:yyyy-MM-dd}; stage {t.CurrentStageIndex}, {t.Participants?.Count ?? 0} teams: called off");
+                    dead.Add(t);
+                }
             }
             if (dead.Count > 0)
             {
-                foreach (var t in dead) DataTournaments.Remove(t.Id);
-                Plugin.Log.LogInfo($"[StoryCalendar] removed events that never started and never will: {string.Join(", ", dead.Select(t => t.Name))}");
+                var names = dead.Select(t => $"{t.Name} ({t.State}, {t.Participants?.Count ?? 0} teams)").ToList();
+                foreach (var t in dead) RemoveEvent(t);
+                Plugin.Log.LogInfo($"[StoryCalendar] removed events that never finished and never will: {string.Join(", ", names)}");
                 DataTournaments.RefreshActiveTournamentsCache(true);
             }
         }
         catch (Exception e) { Plugin.Log.LogWarning($"[StoryCalendar] overdue check: {e.Message}"); }
+    }
+
+    /// The game looks at the events in progress only when something changes, so a dead event could
+    /// sit for weeks: look once a day as well.
+    [HarmonyPatch(typeof(CalendarController), nameof(CalendarController.NextDayDate)), HarmonyPostfix]
+    static void DailyOverdue()
+    {
+        if (StoryStart.CareerStart == null) return;
+        try { DataTournaments.RefreshActiveTournamentsCache(false); } // WatchOverdue follows it
+        catch (Exception e) { Plugin.Log.LogWarning($"[StoryCalendar] daily overdue check: {e.Message}"); }
+    }
+
+    // --- A full field ---
+
+    /// An event is drawn (Seed) for the field it was made for: a Swiss stage of 16 with three teams
+    /// in it gives byes the game never expects, and the game froze on such an event (2003 CPL
+    /// Winter, filled while most teams of the world were short of players). Before the draw, a
+    /// field short of its size is completed from the teams free to play, the way the game fills
+    /// one (its ranking; a Regional Tournament's own teams first).
+    [HarmonyPatch(typeof(DataTournament), nameof(DataTournament.Seed)), HarmonyPrefix]
+    static void FullField(DataTournament __instance)
+    {
+        if (StoryStart.CareerStart == null) return;
+        var t = __instance;
+        try
+        {
+            var target = t.ParticipantCountTarget;
+            var before = t.Participants?.Count ?? 0;
+            if (target <= 0 || before >= target || TournamentEngine.Instance is not { } engine) return;
+            var available = engine.GetAvailableTeams();
+            var teams = new List<DataTeam>();
+            for (var i = 0; available != null && i < available.Count; i++)
+                if (available[i] is { } team && !t.Participants!.ContainsKey(team.Id)) teams.Add(team);
+            var added = new List<string>();
+            foreach (var team in Features.Regions.InPreferenceOrder(t, teams))
+            {
+                if (t.Participants!.Count >= target) break;
+                t.AddParticipant(team.Id);
+                added.Add(team.Name);
+            }
+            Plugin.Log.LogInfo($"[StoryCalendar] '{t.Name}' had {before} of {target} teams at the draw; {added.Count} added: {string.Join(", ", added)}" +
+                               (t.Participants!.Count < target ? $" (still {t.Participants.Count}: no other team is free)" : ""));
+        }
+        catch (Exception e) { Plugin.Log.LogError($"[StoryCalendar] could not complete the field of '{t.Name}': {e}"); }
+    }
+
+    static bool _brokenChecked;
+
+    /// Careers played before fields were completed have events drawn with a few teams and byes the
+    /// game cannot play through. Once per opened career, before its next day is played, such an
+    /// event (in progress, short of its size, a field no bracket halves evenly) is called off: its
+    /// matches still to play go, and so does the event; its teams are free again.
+    [HarmonyPatch(typeof(CalendarController), nameof(CalendarController.Start)), HarmonyPostfix]
+    static void RepairOnOpen() => RepairBroken();
+
+    [HarmonyPatch(typeof(CalendarController), nameof(CalendarController.ClickContinue)), HarmonyPrefix]
+    static void RepairBeforeDay() => RepairBroken();
+
+    static void RepairBroken()
+    {
+        if (_brokenChecked || StoryStart.CareerStart == null) return;
+        _brokenChecked = true;
+        try
+        {
+            var today = GlobalValues.CurrentDate.Date;
+            var all = DataTournaments.GetByDateRange(today.AddDays(-60), today.AddDays(60),
+                DelegateSupport.ConvertDelegate<Il2CppSystem.Predicate<DataTournament>>(new Func<DataTournament, bool>(_ => true)));
+            var broken = new List<DataTournament>();
+            for (var i = 0; all != null && i < all.Count; i++)
+            {
+                var t = all[i];
+                if (t == null || t.State != TournamentState.InProgress) continue;
+                var count = t.Participants?.Count ?? 0;
+                if (count < t.ParticipantCountTarget && count > 1 && (count & (count - 1)) != 0) broken.Add(t);
+            }
+            foreach (var t in broken) CallOff(t);
+            if (broken.Count > 0) DataTournaments.RefreshActiveTournamentsCache(true);
+            RemoveOrphanMatches(today);
+        }
+        catch (Exception e) { Plugin.Log.LogError($"[StoryCalendar] could not check for broken events: {e}"); }
+    }
+
+    static void CallOff(DataTournament t)
+    {
+        var name = t.Name;
+        var count = t.Participants?.Count ?? 0;
+        var ours = false;
+        foreach (var key in Keys(t.Participants))
+            if (DataTeams.Get(key) is { } team && DataTeam.IsOwnedByUser(team)) ours = true;
+        var removed = RemoveEvent(t);
+        Plugin.Log.LogWarning($"[StoryCalendar] '{name}' was drawn with {count} of {t.ParticipantCountTarget} teams and cannot be played through: " +
+                              $"called off ({removed} of its matches removed)");
+        if (ours) CalledOffNews(name, count);
+    }
+
+    /// An event taken away goes with all its matches, played or not, as the game takes away a ghost
+    /// event (SlotController.RepairGhostSeasonTournaments): a match whose event is gone breaks the
+    /// screens that show it (the home screen's results). Returns how many matches went.
+    static int RemoveEvent(DataTournament t)
+    {
+        var id = t.Id;
+        var ids = new HashSet<string>();
+        try
+        {
+            var e = t.MatchIdList?.GetEnumerator();
+            while (e != null && e.MoveNext()) if (!string.IsNullOrEmpty(e.Current)) ids.Add(e.Current);
+            var from = t.DateEnd.AddDays(-120);
+            var to = t.DateEnd.AddDays(60);
+            var found = MatchStorage.GetByDateRange(from, to,
+                DelegateSupport.ConvertDelegate<Il2CppSystem.Predicate<DataMatch>>(new Func<DataMatch, bool>(m => m.TournamentId == id)));
+            for (var i = 0; found != null && i < found.Count; i++) if (found[i] is { } m) ids.Add(m.Id);
+        }
+        catch (Exception e) { Plugin.Log.LogWarning($"[StoryCalendar] matches of '{t.Name}': {e.Message}"); }
+        var removed = 0;
+        foreach (var m in ids)
+            try { if (MatchStorage.Remove(m)) removed++; }
+            catch (Exception e) { Plugin.Log.LogWarning($"[StoryCalendar] match {m} of '{t.Name}': {e.Message}"); }
+        DataTournaments.Remove(id);
+        return removed;
+    }
+
+    /// Careers played while events were taken away without their matches kept those matches, and
+    /// the home screen stopped at the first of them (HomeWindow.SetupMatches). They go now.
+    static void RemoveOrphanMatches(Il2CppSystem.DateTime today)
+    {
+        var orphans = MatchStorage.GetByDateRange(new Il2CppSystem.DateTime(today.Year - 1, 1, 1), today.AddDays(400),
+            DelegateSupport.ConvertDelegate<Il2CppSystem.Predicate<DataMatch>>(new Func<DataMatch, bool>(m =>
+                !string.IsNullOrEmpty(m.TournamentId) && !DataTournaments.IsIndexed(m.TournamentId))));
+        var removed = 0;
+        for (var i = 0; orphans != null && i < orphans.Count; i++)
+            if (orphans[i] is { } m && MatchStorage.Remove(m.Id)) removed++;
+        if (removed > 0) Plugin.Log.LogInfo($"[StoryCalendar] removed {removed} matches whose event was gone");
+    }
+
+    static IEnumerable<string> Keys(Il2CppSystem.Collections.Generic.Dictionary<string, TeamTournamentState>? d)
+    {
+        if (d == null) yield break;
+        var e = d.Keys.GetEnumerator();
+        while (e.MoveNext()) yield return e.Current;
+    }
+
+    static void CalledOffNews(string name, int count)
+    {
+        try
+        {
+            var pt = (UnityEngine.Localization.Settings.LocalizationSettings.SelectedLocale?.Identifier.Code ?? "en").StartsWith("pt");
+            var subject = pt ? $"{name} é cancelado" : $"{name} is called off";
+            var body = pt
+                ? $"O {name} não reuniu equipes suficientes (só {count}) e foi cancelado. As partidas que faltavam não serão disputadas."
+                : $"{name} did not gather enough teams (only {count}) and has been called off. Its remaining matches will not be played.";
+            var email = new DataEmail(EmailAuthorFactory.CreateNews(), true, new AcknowledgementContent());
+            email = DataEmailBuilder.WithSubject(email, subject);
+            email = DataEmailBuilder.WithBodyBeforeContent(email, body);
+            DataEmails.Add(email);
+        }
+        catch (Exception x) { Plugin.Log.LogWarning($"[StoryCalendar] news '{name}': {x.Message}"); }
     }
 
     static TournamentType TierOf(string tier) => tier switch

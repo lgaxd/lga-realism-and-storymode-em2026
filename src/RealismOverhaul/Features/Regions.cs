@@ -236,6 +236,21 @@ public static class Regions
 
     static int _originalAvailable;
 
+    /// Teams in the order a tournament takes them: for a Regional Tournament its Subregion's teams,
+    /// then its Region's, then the rest; otherwise as given (the game's ranking).
+    internal static List<DataTeam> InPreferenceOrder(DataTournament t, IEnumerable<DataTeam> teams)
+    {
+        var list = teams.ToList();
+        var sub = RestrictionOf(t);
+        if (sub == null) return list;
+        int Rank(DataTeam team)
+        {
+            var ts = SubregionOf(team);
+            return ts == sub ? 0 : ts != null && RegionOf(ts.Value) == RegionOf(sub.Value) ? 1 : 2;
+        }
+        return list.Select((team, i) => (team, i)).OrderBy(x => Rank(x.team)).ThenBy(x => x.i).Select(x => x.team).ToList();
+    }
+
     /// The game picks a tournament's teams by skipping the top `skip` of the ranked list, so a T3
     /// gets teams ranked below the elite. That skip is sized for the whole world; on a Subregion's
     /// much shorter list it would skip everyone and leave the tournament empty. Scale it to the
