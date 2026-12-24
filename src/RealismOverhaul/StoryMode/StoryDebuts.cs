@@ -96,6 +96,34 @@ internal static class StoryDebuts
 
     static readonly HashSet<string> AddedNicks = new(StringComparer.OrdinalIgnoreCase);
 
+    static Dictionary<string, string>? _nickOfId;
+    static int _nickOfIdFor = -1;
+
+    /// The nick of the real player this career added that the game asks a photo for. The game
+    /// asks by the player's id and photo key, never by his nick, and a debut keeps the id and the
+    /// face key the game's generator gave him (Create). Photo keys are not matched: the generator
+    /// gives the same face to several players.
+    internal static string? DebutNick(string key)
+    {
+        if (AddedNicks.Contains(key)) return key;
+        if (AddedNicks.Count == 0) return null;
+        if (_nickOfId == null || _nickOfIdFor != AddedNicks.Count)
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            try
+            {
+                var players = DataPlayers.List;
+                for (int i = 0, n = Count(players); i < n; i++)
+                    if (players[i] is { } p && !string.IsNullOrEmpty(p.Id) && p.Nick != null && AddedNicks.Contains(p.Nick))
+                        map[p.Id] = p.Nick;
+            }
+            catch (Exception e) { Plugin.Log.LogWarning($"[StoryDebuts] debut ids: {e.Message}"); }
+            _nickOfId = map;
+            _nickOfIdFor = AddedNicks.Count;
+        }
+        return _nickOfId.TryGetValue(key, out var nick) ? nick : null;
+    }
+
     /// Each new day: the real players whose debut is a year away enter the scene.
     [HarmonyPatch(typeof(CalendarController), nameof(CalendarController.NextDayDate)), HarmonyPostfix]
     static void DailyDebuts()
@@ -575,6 +603,7 @@ internal static class StoryDebuts
             _lastDay = default;
             _scale = null;
             _worldNicks = null;
+            _nickOfId = null;
             if (data is not JsonObject o) return;
             foreach (var n in o["pages"] as JsonArray ?? new JsonArray()) if (n?.GetValue<string>() is { } s) Added.Add(s);
             foreach (var n in o["nicks"] as JsonArray ?? new JsonArray()) if (n?.GetValue<string>() is { } s) AddedNicks.Add(s);

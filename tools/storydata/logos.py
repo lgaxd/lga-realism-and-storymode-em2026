@@ -616,11 +616,13 @@ def photos(pack: Path, quick_only: bool = False) -> None:
     """Fetch the wiki photo of every player of a start pack and put them in the game's pack."""
     from snapshot import title
     import hltv
-    src_of, real_of, before_hltv = {}, {}, set()
+    src_of, real_of, id_of, before_hltv = {}, {}, {}, set()
     for line in (archive.CACHE / "parsed" / "player.jsonl").read_text(encoding="utf-8").splitlines():
         r = json.loads(line)
         if r.get("name"):
             real_of[title(r["page"])] = r["name"]
+        if r.get("id"):
+            id_of[title(r["page"])] = r["id"]  # his nick on the wiki: the world's may be "NEO2"
         if str(r.get("active_to") or "9999")[:4] < "2018":
             before_hltv.add(title(r["page"]))  # retired before HLTV made portraits
         if r.get("photo") and "NoImage" not in r["photo"]:  # the wiki's silhouette is no photo
@@ -646,16 +648,21 @@ def photos(pack: Path, quick_only: bool = False) -> None:
             continue
         # HLTV's posed portrait in the jersey first; the wiki's photo (mostly on stage) otherwise.
         shot = folder / "hltv" / f"{safe(page)}.png"
-        if (not shot.exists() and title(page) not in before_hltv
+        wiki_nick = id_of.get(title(page)) or nick
+        # A player the wiki says stopped before 2018 is asked only when HLTV has a portrait under
+        # his nick (the wiki's dates can be wrong: nak, kNg).
+        retired = title(page) in before_hltv and not any(
+            str(i) in hltv.static_shots() for i in hltv.index().get(wiki_nick.lower(), []))
+        if (not shot.exists() and not retired
                 and not (folder / "hltv" / f"{safe(page)}.none").exists()):
             try:
                 # A player from HLTV (snapshot._merge_hltv) is known by his id: no namesakes.
                 image = (hltv.bodyshot_of(int(page[5:]), quick_only) if page.startswith("hltv:")
-                         else hltv.quick_bodyshot(nick, real_of.get(title(page))))
+                         else hltv.quick_bodyshot(wiki_nick, real_of.get(title(page))))
                 if image is False:  # namesakes or newer portraits only: the slow path, unless skipped
                     if quick_only:
                         raise archive.FetchFailed("deferred")  # leave no .none marker
-                    image = hltv.bodyshot(nick, real_of.get(title(page)))
+                    image = hltv.bodyshot(wiki_nick, real_of.get(title(page)))
             except archive.FetchFailed:
                 image = None  # throttled (or deferred): next run
             else:

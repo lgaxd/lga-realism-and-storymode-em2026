@@ -14,6 +14,8 @@ namespace RealismOverhaul.StoryMode;
 ///   * Team logos: the world's logo first (it is the one of that year), CustomAssets otherwise.
 ///   * Player photos: the player's own photo when it is this very person (own_photos.json), else
 ///     the world's; a namesake of another decade never gets the player's photo.
+///   * Players of invented clans are the game's own players: their CustomAssets photo, else the
+///     game's picture of them (photos/, or the drawn faces in photos/generated).
 [HarmonyPatch]
 internal static class StoryLogos
 {
@@ -34,11 +36,15 @@ internal static class StoryLogos
         else if (type == ImageLoaderType.PLAYER)
         {
             // A real player who entered the career after its Start Date (StoryDebuts).
-            if (StoryDebuts.IsDebut(key) && FromFolder(Path.Combine(StoryDir, "debuts", "photos"), key, ref sprite))
+            if (StoryDebuts.DebutNick(key) is { } debut && FromFolder(Path.Combine(StoryDir, "debuts", "photos"), debut, ref sprite))
             {
                 __result = true;
                 return false;
             }
+            // A player of an invented clan is one of the game's own players (his name and picture
+            // are the game's): a photo the player gave him in CustomAssets is of him; the
+            // postfix gives him the game's face otherwise.
+            if (Invented(start).Contains(key)) return true;
             // The player's own photo under this nick is used only when it is this very person
             // (own_photos.json): draken of 2005 is not the draken whose photo the player keeps.
             if (IsOwn(start, key)) return true;
@@ -102,7 +108,55 @@ internal static class StoryLogos
     static void PhotoFromPack(ImageLoaderType type, string key, ref Sprite sprite, ref bool __result)
     {
         if (__result || type != ImageLoaderType.PLAYER || Active is not { } start || string.IsNullOrEmpty(key)) return;
-        if (FromPack(start, "photos", key, ref sprite)) __result = true;
+        if (FromPack(start, "photos", key, ref sprite)
+            || (Invented(start).Contains(key) && GameFace(key, ref sprite))) __result = true;
+    }
+
+    static readonly Dictionary<string, HashSet<string>> InventedLists = new();
+
+    /// Nicks of the invented clans' players of a start pack (Players.csv, CreatedBy
+    /// StoryMode-invented): the game's own default players (tools/storydata/snapshot.py).
+    static HashSet<string> Invented(string start)
+    {
+        if (InventedLists.TryGetValue(start, out var set)) return set;
+        set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var path = Path.Combine(StoryDir, start, "Players.csv");
+        try
+        {
+            if (File.Exists(path))
+            {
+                var lines = File.ReadAllLines(path);
+                var head = lines[0].Split(';');
+                // Counted from the end: a biography may hold a ';' of its own.
+                var fromEnd = head.Length - Array.IndexOf(head, "CreatedBy");
+                if (fromEnd <= head.Length)
+                    foreach (var line in lines.Skip(1))
+                    {
+                        var c = line.Split(';');
+                        if (c.Length >= fromEnd && c[c.Length - fromEnd] == "StoryMode-invented") set.Add(c[0]);
+                    }
+            }
+        }
+        catch (Exception e) { Plugin.Log.LogWarning($"[StoryLogos] {path}: {e.Message}"); }
+        return InventedLists[start] = set;
+    }
+
+    /// The face the game drew for one of its players without a photo. The game keeps those in
+    /// photos/generated, but looks a player's picture up in photos/ only.
+    static bool GameFace(string key, ref Sprite sprite)
+    {
+        try
+        {
+            var found = Resources.Load("photos/generated/" + key, Il2CppInterop.Runtime.Il2CppType.Of<Sprite>())?.TryCast<Sprite>();
+            if (found == null) return false;
+            sprite = found;
+            return true;
+        }
+        catch (Exception e)
+        {
+            Plugin.Log.LogWarning($"[StoryLogos] photos/generated/{key}: {e.Message}");
+            return false;
+        }
     }
 
     static bool FromPack(string start, string folder, string key, ref Sprite sprite)

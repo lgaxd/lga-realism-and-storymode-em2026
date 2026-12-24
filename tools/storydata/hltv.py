@@ -11,6 +11,7 @@ the jersey of the moment; the earliest archived one is the closest to an old wor
 """
 from __future__ import annotations
 
+import functools
 import io
 import json
 import re
@@ -33,6 +34,7 @@ REAL = re.compile(r'class="player-realname"[^>]*>(?:\s*<img[^>]*>)?\s*([^<]+)<')
 TITLE = re.compile(r"<title>\s*[^<]*?'[^']+'\s+([^<|]+?)\s*(?:Counter-Strike|CS2|CS:GO|\|)", re.I)
 
 
+@functools.cache
 def index() -> dict[str, list[int]]:
     """nick (lower case) -> HLTV ids, from the Archive's list of captured player pages."""
     if INDEX.exists():
@@ -59,6 +61,7 @@ STATIC = DIR / "static_shots.json"
 STATIC_ID = re.compile(r"/bodyshot/compressed/(\d+)\.png")
 
 
+@functools.cache
 def static_shots() -> dict[str, list[str]]:
     """HLTV id -> [url, timestamp] of the earliest archived bodyshot of the 2018-2019 layout
     (static.hltv.org/.../compressed/<id>.png): two index queries list them all, so most players
@@ -139,6 +142,15 @@ def profile_path(pid: int) -> Path:
     return DIR / "profiles" / f"{pid}.json"
 
 
+def _record_name(pid: int) -> str | None:
+    """The real name on the player's HLTV record (hltv_fast.py), when his page was not read."""
+    path = DIR / "players" / f"{pid}.json"
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("name") or None
+    except (OSError, ValueError):
+        return None
+
+
 def _image(url: str, stamp: str) -> Image.Image | None:
     path = shot_path(url)
     if path.exists():
@@ -186,16 +198,25 @@ def bodyshot(nick: str, real_name: str | None) -> Image.Image | None:
     ids = index().get(nick.lower(), [])
     if not ids:
         return None
+    static = static_shots()
     for pid in ids:
         prof = _profile(pid)
-        if not prof["shots"]:
+        # The 2018-2019 portrait first: the earliest, and the page read for the profile may be a
+        # later capture that no longer shows one (TaZ as a coach).
+        shots = [tuple(static[str(pid)])] if str(pid) in static else []
+        for url, stamp in prof["shots"]:
+            m = STATIC_ID.search(url)
+            if not (shots and m and m.group(1) == str(pid)):  # else the same portrait again
+                shots.append((url, stamp))
+        if not shots:
             continue
-        if prof["real"] and real_name:
-            if not same_person(prof["real"], real_name):
+        real = prof["real"] or _record_name(pid)
+        if real and real_name:
+            if not same_person(real, real_name):
                 continue
         elif len(ids) > 1:
             continue  # cannot tell namesakes apart
-        for url, stamp in prof["shots"]:
+        for url, stamp in shots:
             img = _image(url, stamp)
             if img is not None:
                 return img
