@@ -25,4 +25,5 @@ A Story Mode career may begin in 2000 and be played into the 2030s and beyond. T
 
 - A Debut needs his photo in story/debuts/photos (logos.py photos out/debuts).
 - Two real players can share a nick; the later one gets a number after it. More than a thousand do, so their photos are kept by wiki page (story/debuts/photos/pages), not by nick, and a portrait found by nick is used only if the real name or the country agrees.
+- A real player the reference database does not know has the profile of another of his level, and leading has nothing to do with level. Those the wiki shows as in-game leaders (their role, their page's introduction, or its category in 2018) get a Leader to match, the higher the better they became, from the day they enter (tools/storydata/leaders.py, after debuts.py). Careers already under way get it once.
 - The Era panel shows invented game versions; Eras themselves end with CS2.

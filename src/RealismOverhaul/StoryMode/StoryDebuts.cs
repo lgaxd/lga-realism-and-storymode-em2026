@@ -22,7 +22,8 @@ namespace RealismOverhaul.StoryMode;
 [HarmonyPatch]
 internal static class StoryDebuts
 {
-    sealed record Debut(string page, string debut, Dictionary<string, string> row, int peak, string? team = null);
+    /// Leader: the wiki shows him as an in-game leader (tools/storydata/leaders.py).
+    sealed record Debut(string page, string debut, Dictionary<string, string> row, int peak, string? team = null, bool leader = false);
 
     /// A team history reaches: the day it was first seen, its name then (and later names), its
     /// level, and the players it was first seen with.
@@ -134,10 +135,24 @@ internal static class StoryDebuts
     /// None for a player the game invented who happens to have a real one's nick.
     static string? PhotoOf(DataPlayer p)
     {
+        if (SameNick(p) is not { } same) return StoryLogos.Safe(p.Nick);
+        if (RecordOf(p, same) is not { } him) return null;
+        return same.Count == 1 ? StoryLogos.Safe(him.row["Nick"]) : "pages/" + PageFile(him.page);
+    }
+
+    /// The real players who had his nick ("FalleN 2": those who were FalleN).
+    static List<Debut>? SameNick(DataPlayer p)
+    {
         _byNick ??= All.GroupBy(d => d.row.GetValueOrDefault("Nick", ""), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
         if (!_byNick.TryGetValue(p.Nick, out var same)
-            && !(Numbered.Match(p.Nick) is { Success: true } m && _byNick.TryGetValue(m.Groups[1].Value, out same))) return StoryLogos.Safe(p.Nick);
+            && !(Numbered.Match(p.Nick) is { Success: true } m && _byNick.TryGetValue(m.Groups[1].Value, out same))) return null;
+        return same;
+    }
+
+    /// Which of them he is: the same name or the same birth date. None: the game invented him.
+    static Debut? RecordOf(DataPlayer p, List<Debut> same)
+    {
         var born = new DateTime(p.BirthDate.Year, p.BirthDate.Month, p.BirthDate.Day);
         var name = Fold($"{p.Name} {p.Surname}");
         int Likeness(Debut d)
@@ -146,8 +161,7 @@ internal static class StoryDebuts
             return (its.Length > 0 && its == name ? 4 : 0) + (Birth(d) == born ? 2 : 0) + (d.row.GetValueOrDefault("Country", "") == p.Country ? 1 : 0);
         }
         var him = same.OrderByDescending(Likeness).First();
-        if (Likeness(him) < 2) return null;
-        return same.Count == 1 ? StoryLogos.Safe(him.row["Nick"]) : "pages/" + PageFile(him.page);
+        return Likeness(him) < 2 ? null : him;
     }
 
     static HashSet<string>? _twins;
@@ -181,6 +195,7 @@ internal static class StoryDebuts
                 _recovered = true;
                 RecoverTeams(start, todayText);
                 ReplaceDuplicates();
+                RaiseLeaders();
             }
             TeamDebuts(start, todayText);
             Renames(start, todayText);
@@ -286,6 +301,31 @@ internal static class StoryDebuts
         }
         if (replaced.Count > 0)
             Plugin.Log.LogInfo($"[StoryDebuts] {replaced.Count} players who were in the world twice are replaced by invented ones: {string.Join(", ", replaced)}");
+    }
+
+    static bool _leadersRaised;
+
+    /// Once per career: careers begun before leaders.py have the great in-game leaders with the
+    /// Leader of anybody (pronax: 2 of 20). They get the one the data gives them now.
+    static void RaiseLeaders()
+    {
+        if (_leadersRaised) return;
+        if (!All.Any(d => d.leader)) return; // the data is still the old one
+        var scale = Scale();
+        var raised = new List<string>();
+        var players = DataPlayers.List;
+        for (int i = 0, n = Count(players); i < n; i++)
+        {
+            if (players[i] is not { Retired: false } p || string.IsNullOrEmpty(p.Nick)) continue;
+            if (SameNick(p) is not { } same || RecordOf(p, same) is not { leader: true } him) continue;
+            if (!int.TryParse(him.row.GetValueOrDefault("Leader", ""), out var level)) continue;
+            var now = p.Attributes.GetValue(AttributeType.Leader);
+            if (now >= level * scale) continue;
+            p.Attributes.SetValue(AttributeType.Leader, level * scale, false, false);
+            raised.Add($"{p.Nick} {now:0.#} -> {level * scale:0.#}");
+        }
+        _leadersRaised = true;
+        Plugin.Log.LogInfo($"[StoryDebuts] {raised.Count} in-game leaders lead as they did: {string.Join(", ", raised)}");
     }
 
     static DateTime? Birth(Debut d) =>
@@ -637,11 +677,13 @@ internal static class StoryDebuts
             _next = 0;
             _nextTeam = 0;
             _recovered = false;
+            _leadersRaised = false;
             _lastDay = default;
             _scale = null;
             _worldNicks = null;
             _photoOfId = null;
             if (data is not JsonObject o) return;
+            _leadersRaised = o["leaders"]?.GetValue<bool>() ?? false;
             foreach (var n in o["pages"] as JsonArray ?? new JsonArray()) if (n?.GetValue<string>() is { } s) Added.Add(s);
             foreach (var n in o["nicks"] as JsonArray ?? new JsonArray()) if (n?.GetValue<string>() is { } s) AddedNicks.Add(s);
             foreach (var n in o["teams"] as JsonArray ?? new JsonArray()) if (n?.GetValue<string>() is { } s) AddedTeams.Add(s);
@@ -655,6 +697,7 @@ internal static class StoryDebuts
             ["nicks"] = new JsonArray(AddedNicks.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray()),
             ["teams"] = new JsonArray(AddedTeams.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray()),
             ["logos"] = new JsonArray(TeamLogos.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray()),
+            ["leaders"] = _leadersRaised,
             ["renamed"] = new JsonArray(RenamedOnce.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray()),
         };
     }
