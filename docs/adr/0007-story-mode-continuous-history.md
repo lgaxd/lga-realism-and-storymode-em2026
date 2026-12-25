@@ -24,5 +24,5 @@ A Story Mode career may begin in 2000 and be played into the 2030s and beyond. T
 ## Consequences
 
 - A Debut needs his photo in story/debuts/photos (logos.py photos out/debuts).
-- Two real players can share a nick; the later one gets a number after it.
+- Two real players can share a nick; the later one gets a number after it. More than a thousand do, so their photos are kept by wiki page (story/debuts/photos/pages), not by nick, and a portrait found by nick is used only if the real name or the country agrees.
 - The Era panel shows invented game versions; Eras themselves end with CS2.

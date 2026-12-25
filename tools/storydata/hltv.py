@@ -11,6 +11,7 @@ the jersey of the moment; the earliest archived one is the closest to an old wor
 """
 from __future__ import annotations
 
+import difflib
 import functools
 import io
 import json
@@ -176,9 +177,49 @@ def _image(url: str, stamp: str) -> Image.Image | None:
     return img.convert("RGBA") if img.width >= 150 else None
 
 
+# HLTV's names for countries the wiki spells otherwise.
+COUNTRY = {"korea": "south korea", "czech republic": "czechia", "bosnia and herzegovina": "bosnia", "macedonia": "north macedonia"}
+
+
+def _country(name: str | None) -> str:
+    name = (name or "").strip().lower()
+    return COUNTRY.get(name, name)
+
+
+def differs(real_name: str | None, country: str | None, its_name: str | None, its_country: str | None, shared: bool = False) -> bool:
+    """Two records of one nick are plainly two people: another real name (spellings differ: no part
+    of one is like a part of the other), or, where a name is not known, another country. A shared
+    nick (GuardiaN the Finn) needs a country that agrees."""
+    a, b = _norm(real_name or ""), _norm(its_name or "")
+    if a and b:
+        return not any(difflib.SequenceMatcher(None, x, y).ratio() >= 0.72
+                       for x in a for y in b if len(x) > 2 and len(y) > 2)
+    ours, its = _country(country), _country(its_country)
+    if ours and its:
+        return ours != its
+    return shared
+
+
+def someone_else(pid: int, real_name: str | None, country: str | None = None, shared: bool = False) -> bool:
+    """The HLTV player is plainly not this person."""
+    path = DIR / "players" / f"{pid}.json"
+    try:
+        rec = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        rec = {}
+    return differs(real_name, country, rec.get("name"), rec.get("country"), shared)
+
+
+def nobody(nick: str, real_name: str | None, country: str | None = None, shared: bool = False) -> bool:
+    """HLTV has players of this nick, and every one of them is someone else."""
+    ids = index().get(nick.lower(), [])
+    return bool(ids) and all(someone_else(i, real_name, country, shared) for i in ids)
+
+
 def quick_bodyshot(nick: str, real_name: str | None) -> Image.Image | None | bool:
     """The fast path: the nick's only HLTV id has a 2018-2019 bodyshot -> that image, no page.
-    False when it cannot tell (namesakes, or only newer portraits): ask bodyshot()."""
+    False when it cannot tell (namesakes, or only newer portraits): ask bodyshot(). It does not
+    look at the name: ask nobody() first (draken of 2004 is not William Sundin)."""
     ids = index().get(nick.lower(), [])
     if not ids:
         return None

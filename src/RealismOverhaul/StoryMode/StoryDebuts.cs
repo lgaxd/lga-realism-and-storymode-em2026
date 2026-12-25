@@ -96,32 +96,69 @@ internal static class StoryDebuts
 
     static readonly HashSet<string> AddedNicks = new(StringComparer.OrdinalIgnoreCase);
 
-    static Dictionary<string, string>? _nickOfId;
-    static int _nickOfIdFor = -1;
+    static Dictionary<string, string>? _photoOfId;
+    static int _photoOfIdFor = -1;
 
-    /// The nick of the real player this career added that the game asks a photo for. The game
-    /// asks by the player's id and photo key, never by his nick, and a debut keeps the id and the
-    /// face key the game's generator gave him (Create). Photo keys are not matched: the generator
-    /// gives the same face to several players.
-    internal static string? DebutNick(string key)
+    /// The photo (under story/debuts/photos) of the real player this career added that the game
+    /// asks a photo for. The game asks by the player's id and photo key, never by his nick, and a
+    /// debut keeps the id and the face key the game's generator gave him (Create). Photo keys are
+    /// not matched: the generator gives the same face to several players.
+    internal static string? DebutPhoto(string key)
     {
-        if (AddedNicks.Contains(key)) return key;
         if (AddedNicks.Count == 0) return null;
-        if (_nickOfId == null || _nickOfIdFor != AddedNicks.Count)
+        if (_photoOfId == null || _photoOfIdFor != AddedNicks.Count)
         {
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
             try
             {
                 var players = DataPlayers.List;
                 for (int i = 0, n = Count(players); i < n; i++)
-                    if (players[i] is { } p && !string.IsNullOrEmpty(p.Id) && p.Nick != null && AddedNicks.Contains(p.Nick))
-                        map[p.Id] = p.Nick;
+                    if (players[i] is { } p && !string.IsNullOrEmpty(p.Id) && p.Nick != null && AddedNicks.Contains(p.Nick)
+                        && PhotoOf(p) is { } photo)
+                        map[p.Id] = photo;
             }
             catch (Exception e) { Plugin.Log.LogWarning($"[StoryDebuts] debut ids: {e.Message}"); }
-            _nickOfId = map;
-            _nickOfIdFor = AddedNicks.Count;
+            _photoOfId = map;
+            _photoOfIdFor = AddedNicks.Count;
         }
-        return _nickOfId.TryGetValue(key, out var nick) ? nick : null;
+        return _photoOfId.TryGetValue(key, out var his) ? his : null;
+    }
+
+    static readonly System.Text.RegularExpressions.Regex Numbered = new(@"^(.+) \d{1,2}$");
+
+    static Dictionary<string, List<Debut>>? _byNick;
+
+    /// His photo's file. Real players share nicks (FalleN of 2005 is a German, Gabriel Toledo is
+    /// "FalleN 2" in a career that has both): the photo of a shared nick is kept under the page of
+    /// each one (logos.py photos: photos/pages), and he is told apart by name, birth and country.
+    /// None for a player the game invented who happens to have a real one's nick.
+    static string? PhotoOf(DataPlayer p)
+    {
+        _byNick ??= All.GroupBy(d => d.row.GetValueOrDefault("Nick", ""), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+        if (!_byNick.TryGetValue(p.Nick, out var same)
+            && !(Numbered.Match(p.Nick) is { Success: true } m && _byNick.TryGetValue(m.Groups[1].Value, out same))) return StoryLogos.Safe(p.Nick);
+        var born = new DateTime(p.BirthDate.Year, p.BirthDate.Month, p.BirthDate.Day);
+        var name = Fold($"{p.Name} {p.Surname}");
+        int Likeness(Debut d)
+        {
+            var its = Fold($"{d.row.GetValueOrDefault("Name", "")} {d.row.GetValueOrDefault("Surname", "")}");
+            return (its.Length > 0 && its == name ? 4 : 0) + (Birth(d) == born ? 2 : 0) + (d.row.GetValueOrDefault("Country", "") == p.Country ? 1 : 0);
+        }
+        var him = same.OrderByDescending(Likeness).First();
+        if (Likeness(him) < 2) return null;
+        return same.Count == 1 ? StoryLogos.Safe(him.row["Nick"]) : "pages/" + PageFile(him.page);
+    }
+
+    static HashSet<string>? _twins;
+
+    /// The wiki tells "Niko" from "NiKo" and Windows does not: such pages have their capitals in the
+    /// file name (logos.py page_file does the same).
+    static string PageFile(string page)
+    {
+        _twins ??= All.GroupBy(d => StoryLogos.Safe(d.page).ToLowerInvariant()).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        var name = StoryLogos.Safe(page);
+        return _twins.Contains(name.ToLowerInvariant()) ? name + "~" + string.Concat(name.Select(c => char.IsUpper(c) ? '1' : '0')) : name;
     }
 
     /// Each new day: the real players whose debut is a year away enter the scene.
@@ -603,7 +640,7 @@ internal static class StoryDebuts
             _lastDay = default;
             _scale = null;
             _worldNicks = null;
-            _nickOfId = null;
+            _photoOfId = null;
             if (data is not JsonObject o) return;
             foreach (var n in o["pages"] as JsonArray ?? new JsonArray()) if (n?.GetValue<string>() is { } s) Added.Add(s);
             foreach (var n in o["nicks"] as JsonArray ?? new JsonArray()) if (n?.GetValue<string>() is { } s) AddedNicks.Add(s);

@@ -22,7 +22,8 @@ Run:  .venv/Scripts/python logos.py index                   (scan cached pages; 
       .venv/Scripts/python logos.py fetch out/2016-01-01    (logos for a start pack's teams)
       .venv/Scripts/python logos.py install out/2016-01-01  (put them in the game's start pack)
       .venv/Scripts/python logos.py photos out/2016-01-01   (player photos: fetch and put in the pack;
-                                                           --quick: no slow lookups; --offline: after hltv_photos.py)
+                                                           --quick: no slow lookups; --offline: after hltv_photos.py;
+                                                           --shared: only the nicks several real players had)
       .venv/Scripts/python logos.py sharpen out/2016-01-01  (redo stand-ins and small icons, then install)
       .venv/Scripts/python logos.py wikifiles [3/8]         (list the wiki's logo files the Archive has: lets
                                                            fetch find large copies of small icons; ~8 hours, resumes)
@@ -43,7 +44,7 @@ import re
 import shutil
 import sys
 import urllib.parse
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -64,6 +65,13 @@ ICON = re.compile(r'team-template-image-(?:icon|legacy)([^"]*)"[^>]*>\s*<a href=
 
 def safe(name: str) -> str:
     return re.sub(r'[<>:"/\\|?*]', "_", name).strip()
+
+
+def page_file(page: str, twins: set[str]) -> str:
+    """The file name of a player's page. The wiki tells "Niko" (a Belgian) from "NiKo" and Windows
+    does not: such twins get their capitals in the name. StoryDebuts.PageFile does the same."""
+    name = safe(page)
+    return name + "~" + "".join("1" if c.isupper() else "0" for c in name) if name.lower() in twins else name
 
 
 def teams_of(pack: Path) -> list[tuple[str, str, dict]]:
@@ -612,27 +620,67 @@ def faded(img: Image.Image) -> Image.Image:
     return img
 
 
-def photos(pack: Path, quick_only: bool = False) -> None:
-    """Fetch the wiki photo of every player of a start pack and put them in the game's pack."""
+def photos(pack: Path, quick_only: bool = False, shared_only: bool = False) -> None:
+    """Fetch the wiki photo of every player of a start pack and put them in the game's pack.
+
+    Out/debuts holds every real player there was, and many share a nick: the photo of a shared
+    nick goes under his page (photos/pages/<page>.png), as StoryDebuts.PhotoOf looks for it."""
     from snapshot import title
     import hltv
-    src_of, real_of, id_of, before_hltv = {}, {}, {}, set()
+    src_of, real_of, id_of, country_of, before_hltv = {}, {}, {}, {}, set()
+    alias, wiki_pages = {}, set()
     for line in (archive.CACHE / "parsed" / "player.jsonl").read_text(encoding="utf-8").splitlines():
         r = json.loads(line)
-        if r.get("name"):
-            real_of[title(r["page"])] = r["name"]
+        if r.get("romanized") or r.get("name"):
+            real_of[title(r["page"])] = r.get("romanized") or r["name"]
+        if r.get("nationality"):
+            country_of[title(r["page"])] = r["nationality"]
         if r.get("id"):
             id_of[title(r["page"])] = r["id"]  # his nick on the wiki: the world's may be "NEO2"
         if str(r.get("active_to") or "9999")[:4] < "2018":
             before_hltv.add(title(r["page"]))  # retired before HLTV made portraits
         if r.get("photo") and "NoImage" not in r["photo"]:  # the wiki's silhouette is no photo
             src_of[title(r["page"])] = r["photo"]
-            src_of.setdefault(title(r.get("id") or r["page"]), r["photo"])
-    pages = {}
+            alias.setdefault(title(r.get("id") or r["page"]), []).append(
+                (r["photo"], r.get("romanized") or r.get("name"), r.get("nationality")))
+        wiki_pages.add(title(r["page"]))
+    entries = []
     tsv = pack / "player_pages.tsv"
     for line in tsv.read_text(encoding="utf-8").splitlines():
         nick, _, page = line.partition("\t")
-        pages[nick] = page
+        entries.append((nick, page))
+    by_page = pack.name == "debuts"
+    everyone = pack.parent / "debuts.json"
+    records = json.loads(everyone.read_text(encoding="utf-8"))["players"] if everyone.exists() else []
+    if by_page:  # the pages of older runs are still listed: only the plugin's own records share a nick
+        real = {p["page"] for p in records}
+        entries = [e for e in entries if e[1] in real]
+    twins = {n for n, count in Counter(safe(p["page"]).lower() for p in records).items() if count > 1}
+    pages = dict(entries)
+    # Windows does not tell "falleN.png" from "FalleN.png": neither do we.
+    nicks = Counter(safe(nick).lower() for nick, _ in entries)
+    shared_nicks = {n for n, count in nicks.items() if count > 1}
+    if records:  # a start pack has one GuardiaN, but there were two
+        known = Counter(safe(p["row"].get("Nick", "")).lower() for p in records)
+        shared_nicks |= {n for n, count in known.items() if count > 1}
+        # A player without a wiki page of his own is known from rosters: his country at least.
+        for p in records:
+            row = p["row"]
+            if row.get("Surname"):
+                real_of.setdefault(title(p["page"]), f"{row.get('Name', '')} {row['Surname']}")
+            if row.get("Country"):
+                country_of.setdefault(title(p["page"]), row["Country"])
+    # A page the wiki has under a longer title ("Niko (danish player)"): found by nick, if it is him.
+    namesake = set()
+    for page, found in alias.items():
+        if page in wiki_pages:
+            continue
+        his = [photo for photo, real_name, country in found
+               if not hltv.differs(real_of.get(page), country_of.get(page), real_name, country, shared=True)]
+        if his:
+            src_of.setdefault(page, his[0])
+        else:
+            namesake.add(page)
     # Players whose photo in CustomAssets is really them (snapshot.py): the mod shows theirs first.
     own_file = pack / "own_photos.json"
     own = set(json.loads(own_file.read_text(encoding="utf-8"))) if own_file.exists() else set()
@@ -640,21 +688,38 @@ def photos(pack: Path, quick_only: bool = False) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     target_dir.mkdir(parents=True, exist_ok=True)  # replaced file by file: an interrupted run loses nothing
     written: set[str] = set()
-    got = fetched = yours = none = hltv_got = 0
-    for i, (nick, page) in enumerate(pages.items()):
-        name = f"{safe(nick)}.png"
+    got = fetched = yours = none = hltv_got = rejected = 0
+    for i, (nick, page) in enumerate(entries):
+        name, own_name = f"{safe(nick)}.png", page_file(page, twins)
+        shared = safe(nick).lower() in shared_nicks
+        if shared_only and not shared:
+            continue
+        if by_page and nicks[safe(nick).lower()] > 1:
+            (target_dir / name).unlink(missing_ok=True)  # whose was it? each has his own now
+            (target_dir / "pages").mkdir(exist_ok=True)
+            name = f"pages/{own_name}.png"
         if (GAME_PLAYERS / name).exists() and nick in own:
             yours += 1  # the player's own photo of this very person stays; nothing to fetch
             continue
         # HLTV's posed portrait in the jersey first; the wiki's photo (mostly on stage) otherwise.
-        shot = folder / "hltv" / f"{safe(page)}.png"
+        shot = folder / "hltv" / f"{own_name}.png"
         wiki_nick = id_of.get(title(page)) or nick
+        # HLTV knows the nick, but as someone else: no portrait, and one saved before this was
+        # checked is not his.
+        if not page.startswith("hltv:") and hltv.nobody(wiki_nick, real_of.get(title(page)), country_of.get(title(page)), shared):
+            if shot.exists():
+                (folder / "hltv" / "rejected").mkdir(exist_ok=True)
+                shot.replace(folder / "hltv" / "rejected" / shot.name)
+                print(f"  {nick} ({page}): the HLTV portrait was of someone else")
+                rejected += 1
+            (target_dir / name).unlink(missing_ok=True)  # his wiki photo takes the place, if any
+            (folder / "hltv" / f"{own_name}.none").touch()
         # A player the wiki says stopped before 2018 is asked only when HLTV has a portrait under
         # his nick (the wiki's dates can be wrong: nak, kNg).
         retired = title(page) in before_hltv and not any(
             str(i) in hltv.static_shots() for i in hltv.index().get(wiki_nick.lower(), []))
         if (not shot.exists() and not retired
-                and not (folder / "hltv" / f"{safe(page)}.none").exists()):
+                and not (folder / "hltv" / f"{own_name}.none").exists()):
             try:
                 # A player from HLTV (snapshot._merge_hltv) is known by his id: no namesakes.
                 image = (hltv.bodyshot_of(int(page[5:]), quick_only) if page.startswith("hltv:")
@@ -668,7 +733,7 @@ def photos(pack: Path, quick_only: bool = False) -> None:
             else:
                 shot.parent.mkdir(parents=True, exist_ok=True)
                 if image is None:
-                    (folder / "hltv" / f"{safe(page)}.none").touch()
+                    (folder / "hltv" / f"{own_name}.none").touch()
                 else:
                     bodyshot_frame(image).save(shot)
                     fetched += 1
@@ -678,7 +743,16 @@ def photos(pack: Path, quick_only: bool = False) -> None:
             got += 1
             hltv_got += 1
             continue
-        cached = folder / f"{safe(page)}.png"
+        cached = folder / f"{own_name}.png"
+        if title(page) in namesake:  # the wiki has a photo of this nick, and it is someone else's
+            if cached.exists():
+                (folder / "rejected").mkdir(exist_ok=True)
+                cached.replace(folder / "rejected" / cached.name)
+                print(f"  {nick} ({page}): the wiki photo was of someone else")
+                rejected += 1
+            (target_dir / name).unlink(missing_ok=True)
+            none += 1
+            continue
         if not cached.exists():
             src = src_of.get(title(page))
             if not src or src.lower().endswith(".svg"):
@@ -705,10 +779,10 @@ def photos(pack: Path, quick_only: bool = False) -> None:
         got += 1
         if (i + 1) % 20 == 0:
             print(f"  {i + 1}/{len(pages)}: {got} photos ({fetched} fetched)", flush=True)
-    for stale in target_dir.glob("*.png"):  # players no longer in this world
+    for stale in target_dir.glob("*.png") if not shared_only else ():  # players no longer in this world
         if stale.name not in written and stale.stem not in pages:
             stale.unlink()
-    print(f"{pack.name}: {got} photos put in {target_dir} ({fetched} fetched now, {hltv_got} HLTV portraits), {yours} of yours kept, "
+    print(f"{pack.name}: {got} photos put in {target_dir} ({fetched} fetched now, {hltv_got} HLTV portraits), {yours} of yours kept, {rejected} of someone else, "
           f"{none} without a wiki photo yet; {len(pages)} players with a wiki page")
 
 
@@ -719,7 +793,7 @@ if __name__ == "__main__":
         if "--offline" in sys.argv:  # HLTV profiles from the cache only (after hltv_photos.py)
             import hltv
             hltv.OFFLINE = True
-        photos(Path(sys.argv[2]), quick_only="--quick" in sys.argv)
+        photos(Path(sys.argv[2]), quick_only="--quick" in sys.argv, shared_only="--shared" in sys.argv)
     elif len(sys.argv) >= 2 and sys.argv[1] == "events":
         events()
     elif len(sys.argv) >= 2 and sys.argv[1] == "wikifiles":

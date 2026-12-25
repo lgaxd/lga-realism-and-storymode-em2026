@@ -36,7 +36,8 @@ internal static class StoryLogos
         else if (type == ImageLoaderType.PLAYER)
         {
             // A real player who entered the career after its Start Date (StoryDebuts).
-            if (StoryDebuts.DebutNick(key) is { } debut && FromFolder(Path.Combine(StoryDir, "debuts", "photos"), debut, ref sprite))
+            if (StoryDebuts.DebutPhoto(key) is { } photo
+                && FromFolder(Path.Combine(StoryDir, "debuts", "photos", Path.GetDirectoryName(photo) ?? ""), Path.GetFileName(photo), ref sprite))
             {
                 __result = true;
                 return false;
@@ -209,7 +210,7 @@ internal static class StoryLogos
         return new string(name.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
     }
 
-    static string Safe(string name)
+    internal static string Safe(string name)
     {
         foreach (var c in "<>:\"/\\|?*") name = name.Replace(c, '_');
         return name.Trim();
