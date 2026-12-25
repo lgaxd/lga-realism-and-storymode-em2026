@@ -35,6 +35,8 @@ public static class StoryStart
         harmony.PatchAll(typeof(StoryCalendar));
         StoryDebuts.Register();
         harmony.PatchAll(typeof(StoryDebuts));
+        StoryOrgs.Register();
+        harmony.PatchAll(typeof(StoryOrgs));
         harmony.PatchAll(typeof(StoryRosters));
         StoryClans.Register();
         harmony.PatchAll(typeof(StoryClans));

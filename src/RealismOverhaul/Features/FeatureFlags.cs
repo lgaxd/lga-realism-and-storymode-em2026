@@ -176,6 +176,9 @@ public class FeatureFlags(ConfigFile config)
     public ConfigEntry<bool> StoryMode { get; } = config.Bind("Story Mode", "StoryMode", true,
         "Story Mode: start a career on a historical date from the Database screen (start packs from tools/storydata).");
 
+    public ConfigEntry<bool> OrgMarket { get; } = config.Bind("Story Mode", "OrgMarket", true,
+        "Story Mode: the organizations that were big in real life buy the best players of the clans, some of them badly; clans cannot sign stars.");
+
     public ConfigEntry<bool> UiCensus { get; } = config.Bind("Diagnostics", "UiCensus", false,
         "Record the colours, sprites and fonts the game's UI uses to BepInEx/RealismOverhaul-ui-census.txt while you browse (for Story Mode's Era Themes).");
 

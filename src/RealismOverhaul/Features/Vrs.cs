@@ -143,6 +143,24 @@ public static class Vrs
         catch (Exception e) { Plugin.Log.LogError($"[VRS] could not record prizes: {e}"); }
     }
 
+    /// A team bought another one's whole lineup: the lineup's results come with it, as in Valve's
+    /// rules (the standing belongs to the players), and the buyer's own are forgotten.
+    internal static void MoveResults(string seller, string buyer)
+    {
+        try
+        {
+            // Those who beat the buyer before keep their wins, over a team that is no more.
+            _prizes.RemoveAll(p => p.Team == buyer);
+            string Now(string id) => id == seller ? buyer : id == buyer ? $"{buyer}|before" : id;
+            for (var i = 0; i < _matches.Count; i++)
+                _matches[i] = _matches[i] with { T1 = Now(_matches[i].T1), T2 = Now(_matches[i].T2), Winner = Now(_matches[i].Winner) };
+            for (var i = 0; i < _prizes.Count; i++)
+                _prizes[i] = _prizes[i] with { Team = Now(_prizes[i].Team) };
+            _computedDay = -1; // computed again when next asked
+        }
+        catch (Exception e) { Plugin.Log.LogError($"[VRS] could not move results: {e}"); }
+    }
+
     // --- Computing standings ---
 
     static List<DataTeam> AllTeams()

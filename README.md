@@ -63,6 +63,7 @@ Not affiliated with or endorsed by the game's developer.
 | The real tournament calendar (every S/A/B/C event, with real prize money) until the present | ✅ |
 | Game Updates on their real dates: game versions (1.6 → CS:GO → CS2), map pools and reworks, balance patches that change what counts in a match | ✅ |
 | Real players debut on their real dates; the invented clans of 2000–2001 break up in 2002 | ✅ |
+| The big organizations buy the good players: clans lose their stars to them, whole lineups are picked up, and some organizations spend badly for years | 🧪 |
 | After the last year of history, invented events of the same kinds keep the career going | ✅ |
 | Bans in force on the start date: Valve-banned players sit out every Major until the ban ends, and signing a player with a ban on record costs integrity (a match-fixer also draws the Fraud Watch) | 🧪 |
 

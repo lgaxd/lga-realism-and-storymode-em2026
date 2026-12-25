@@ -113,7 +113,9 @@ internal static class StoryRosters
         }
         else if (StoryDebuts.HistoricalRating(team.Name) is { } rating) level = rating * StoryDebuts.Scale();
         else level = UnknownLevel;
-        return Math.Clamp(level - 1f, 3f, 18f);
+        level = Math.Clamp(level - 1f, 3f, 18f);
+        // A clan whose stars were bought does not find new ones: they are for the organizations.
+        return StoryOrgs.IsClan(team) ? Math.Max(3f, Math.Min(level, StoryOrgs.Reserved - FitAbove - 0.5f)) : level;
     }
 
     sealed class Candidate(DataPlayer player, Subregion? sub)

@@ -130,6 +130,18 @@ _Avoid_: patch, balance change, version (unqualified)
 A real player entering a Story Mode career that began before his career did. He appears as a free agent a year before his real first match, with his real name, birth date and roles, the level he had then, and the best level he ever reached as potential. Where he goes and what he becomes is up to the career.
 _Avoid_: regen, newgen, spawn, real youth
 
+**Org Stature**:
+How big an organization a real team was in a given year, from 0 to 100, from its real results. From 35 up it is an organization, with the means to buy players; under that it is a clan. It says nothing about how strong the team is in the career.
+_Avoid_: prestige, reputation, org rank, tier
+
+**Lineup Pickup**:
+An organization signing all five starters of a smaller team at once, with the ranking they earned.
+_Avoid_: roster buyout (the player's own way of doing it), merger, takeover
+
+**Scouting Eye**:
+How well an organization the AI runs judges players: bad, fair or good, drawn every four years. One with a bad eye spends as much as the others and stays behind.
+_Avoid_: scouting level, org IQ, transfer skill
+
 **Invented Clan**:
 A team made up to fill the thin scene of the 2000 and 2001 worlds, with the game's own players. Unlike real teams, which never break up in a career, each breaks up on its own day of 2002; its players stay on as free agents.
 _Avoid_: fake team, placeholder team
